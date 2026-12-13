@@ -184,7 +184,9 @@ test "controls password field has caption label and redacts value in accessibili
     defer g.deinit();
     g.secret.set("s3cr3t");
     var t: ui.Tester = undefined;
-    try t.init(testing.allocator, .init(&g, Gallery.view), .{ .width = 960, .height = 960 });
+    // Tall enough that the password row isn't clipped: the access tree leaves
+    // out boxes clipped out of view, and its height depends on the fonts.
+    try t.init(testing.allocator, .init(&g, Gallery.view), .{ .width = 960, .height = 1600 });
     defer t.deinit();
     t.settle(1);
 

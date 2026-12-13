@@ -1,6 +1,6 @@
 # nanoui Roadmap
 
-Baseline: **[`v0.14.13`](https://github.com/justrach/nanoui/releases/tag/v0.14.13)** (2026-11-30).
+Baseline: **[`v0.14.18`](https://github.com/justrach/nanoui/releases/tag/v0.14.18)** (2026-12-09).
 See [Benchmarks](benchmarks.md) for current macOS, iOS, iPadOS, CPU-raster, and Linux numbers, [CLI Reference](cli.md) for `nui` workflows, [docs/ios.md](ios.md) for iOS/iPadOS bundling, and [docs/android.md](android.md) for Android details.
 
 ---
