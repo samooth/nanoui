@@ -341,6 +341,8 @@ test {
         if (builtin.os.tag == .linux) _ = @import("linux/tests_page_download_more.zig");
         if (builtin.os.tag == .linux) _ = @import("tests_page_request.zig");
         if (builtin.os.tag == .linux) _ = @import("tests_page_nav_policy.zig");
+        // HTTPS on the platforms with nanoui's own client: refused, and live (opt-in).
+        if (builtin.os.tag == .linux or builtin.os.tag == .windows) _ = @import("tests_http_portable.zig");
         return;
     }
     // Analyze every declaration, used by an example or not.
