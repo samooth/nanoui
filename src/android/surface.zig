@@ -42,7 +42,12 @@ pub const Surface = struct {
     /// The CPU's pixels, where it draws.
     pixels: canvas.Canvas = .{},
     size: types.Size = .{},
+    /// Pixels per point for layout and insets: the display's density.
     scale: f32 = 2,
+    /// Pixels per point for drawing: `scale`, capped at
+    /// `max_render_scale` when OpenGL ES draws (the frame is blitted up
+    /// to the window). Text and antialiasing rasterize at this.
+    render_scale: f32 = 0,
     /// What the bars and the cutout cover, and the keyboard over the
     /// view's bottom, in points.
     insets: types.Edges = .{},
@@ -145,7 +150,19 @@ pub const Surface = struct {
         const i = activity.insets;
         self.insets = .{ .top = px(i.bars[0], k), .left = px(i.bars[1], k), .bottom = px(i.bars[2], k), .right = px(i.bars[3], k) };
         self.keyboard = px(i.keyboard, k);
-        self.text.setScale(k);
+    }
+
+    /// The densest a frame is drawn, however dense the display is: above
+    /// that, fragments (and fill time) grow with no readable gain.
+    pub const max_render_scale: f32 = 2;
+
+    /// Takes the raster scale the next frame draws at: the display's,
+    /// capped while OpenGL ES draws it into a smaller frame.
+    fn syncRenderScale(self: *Surface) void {
+        const want: f32 = if (self.app.gl != null) @min(self.scale, max_render_scale) else self.scale;
+        if (want == self.render_scale) return;
+        self.render_scale = want;
+        self.text.setScale(want);
     }
 
     fn px(v: i32, scale: f32) f32 {
@@ -188,8 +205,9 @@ pub const Surface = struct {
         self.last_frame_time = now;
         c.safe_area = self.safeArea();
         keys.deliverPending(&self.keys, &c.input);
+        self.syncRenderScale();
         const root: ui.View = if (self.full_bleed) self.view else .init(self, insideSafeArea);
-        const r = frame_mod.run(c, root, &self.text, &self.instances, self.size, self.scale, self.theme(), dt, now - self.start_time);
+        const r = frame_mod.run(c, root, &self.text, &self.instances, self.size, self.render_scale, self.theme(), dt, now - self.start_time);
         if (a11y_action) @import("access.zig").finishApply(self);
         if (!self.dead and self.theme_override == null and !themes.sameChoice(self.theme_chosen, c.theme_chosen)) {
             self.theme_chosen = c.theme_chosen;
@@ -262,7 +280,11 @@ pub const Surface = struct {
             const ts = clock.now();
             r.sync(self.text.atlas.mask(), self.text.atlas.generation, self.text.images.pictures(), self.text.images.generation);
             const td = clock.now();
-            r.draw(self.instances.items, self.size, self.scale, self.ctx.theme.background, 0, self.ctx.time);
+            // Capped: into the frame at the raster scale, then blitted up.
+            const capped = self.render_scale < self.scale;
+            r.direct = !capped;
+            r.present_scale = if (capped) self.scale else 0;
+            r.draw(self.instances.items, self.size, self.render_scale, self.ctx.theme.background, 0, self.ctx.time);
             const tw = clock.now();
             self.dbg_sync_ms = (td - ts) * 1000;
             self.dbg_draw_ms = (tw - td) * 1000;

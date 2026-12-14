@@ -52,6 +52,10 @@ pub const Renderer = struct {
     /// glass (whose backdrop is read from that FBO). Window surfaces set
     /// this; a caller that reads the frame back (`read`) leaves it off.
     direct: bool = false,
+    /// When above 0 and not drawing directly, the frame is blitted up to
+    /// `size * present_scale`: the window's own scale, while the frame
+    /// itself was drawn at a smaller raster scale.
+    present_scale: f32 = 0,
     quad: u32,
     pane: u32,
     down: u32,
@@ -194,7 +198,11 @@ pub const Renderer = struct {
         r.drawSpan(instances, size, scale, 0, instances.len, 0, time, false);
         g.glBindFramebuffer(gl.READ_FRAMEBUFFER, r.frame.fbo);
         g.glBindFramebuffer(gl.DRAW_FRAMEBUFFER, target);
-        g.glBlitFramebuffer(0, 0, @intCast(w), @intCast(h), 0, 0, @intCast(w), @intCast(h), gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        // The window's size when the frame was drawn at a smaller raster
+        // scale: scaled up, smoothly, by the blit itself.
+        const tw: usize = if (r.present_scale > 0) @intFromFloat(@max(1, @round(size.w * r.present_scale))) else w;
+        const th: usize = if (r.present_scale > 0) @intFromFloat(@max(1, @round(size.h * r.present_scale))) else h;
+        g.glBlitFramebuffer(0, 0, @intCast(w), @intCast(h), 0, 0, @intCast(tw), @intCast(th), gl.COLOR_BUFFER_BIT, if (tw == w and th == h) gl.NEAREST else gl.LINEAR);
     }
 
     fn drawSpan(r: *Renderer, instances: []const gpu.Instance, size: types.Size, scale: f32, begin: usize, last: usize, depth: usize, time: f64, skip_glass: bool) void {

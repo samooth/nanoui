@@ -316,6 +316,8 @@ pub const App = struct {
         std.log.warn("nanoui: OpenGL ES failed: drawing on the CPU", .{});
         for (self.windows.items) |w| if (w.surface) |s| {
             s.renderer = null;
+            // The next frame takes the display's full scale back.
+            s.render_scale = 0;
             s.ctx.renderer = "CPU";
         };
         if (self.gl) |*g| g.deinit();
