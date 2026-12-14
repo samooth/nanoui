@@ -164,4 +164,57 @@ fn scenes(es: bool) !void {
         t.settle(0.1);
         try compare(&t, .{ .mean = 0.05, .worst = 16, .off_in = 1000 }, es);
     }
+    {
+        // Nested masked scroll fades: two overflowing scroll boxes, the outer
+        // rounded and clipped, each fading its edges into its own mask group.
+        const Nested = struct {
+            fn view(_: *@This(), c: *ui.Context) void {
+                const root = ui.div(c).size(140, 110);
+                defer root.end();
+                ui.div(c).absolute().size(140, 110).bg(.hex(0x204060)).end();
+                const outer = ui.div(c).absolute().offset(10, 10).size(120, 90).rounded(18).clip().scrollY().scrollEdgeFade(16).hideScrollBar();
+                defer outer.end();
+                const inner = ui.div(c).size(110, 70).rounded(12).clip().scrollY().scrollEdgeFade(10).hideScrollBar();
+                ui.div(c).size(160, 220).bg(.hex(0xffaa00)).end();
+                inner.end();
+                // Below the inner box, so the outer scroll overflows too and
+                // earns a fade group of its own.
+                ui.div(c).size(110, 120).bg(.hex(0x2266aa)).end();
+            }
+        };
+        var s: Nested = .{};
+        var t: ui.Tester = undefined;
+        try t.init(gpa, .init(&s, Nested.view), .{ .width = 140, .height = 110, .scale = 1 });
+        defer t.deinit();
+        t.settle(0.1);
+        var layers: usize = 0;
+        for (t.instances.items) |i| {
+            if (i.kind == gpu.Kind.layer_begin) layers += 1;
+        }
+        try testing.expect(layers >= 2);
+        try compare(&t, .{ .mean = 0.05, .worst = 16, .off_in = 1000 }, es);
+    }
+    {
+        // A circular corner is a negative clip_round: the child is cut by it.
+        const Circular = struct {
+            fn view(_: *@This(), c: *ui.Context) void {
+                const root = ui.div(c).size(140, 110).bg(.hex(0x102030));
+                defer root.end();
+                const clip = ui.div(c).absolute().offset(20, 15).size(100, 80).rounded(24).circular().clip();
+                defer clip.end();
+                ui.div(c).size(160, 140).bg(.hex(0xff8800)).end();
+            }
+        };
+        var s: Circular = .{};
+        var t: ui.Tester = undefined;
+        try t.init(gpa, .init(&s, Circular.view), .{ .width = 140, .height = 110, .scale = 1 });
+        defer t.deinit();
+        t.settle(0.1);
+        var circular = false;
+        for (t.instances.items) |i| {
+            if (gpu.clipCorners(i.clip_round).radius < 0) circular = true;
+        }
+        try testing.expect(circular);
+        try compare(&t, .{ .mean = 0.05, .worst = 16, .off_in = 1000 }, es);
+    }
 }
