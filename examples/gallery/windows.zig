@@ -146,7 +146,7 @@ pub const Demo = struct {
             "skip_taskbar = true  ->  WS_EX_TOOLWINDOW: out of the taskbar and Alt-Tab",
             "a material           ->  WS_EX_NOREDIRECTIONBITMAP + a composition swap chain",
             "opacity < 1, no mat. ->  WS_EX_LAYERED + SetLayeredWindowAttributes",
-        }) |line| ui.text(c, line, .{ .size = 12, .mono = true, .color = th.muted });
+        }) |line| ui.text(c, line, .{ .size = 12, .mono = true, .color = th.muted, .wrap = true });
         ui.text(c, "Both windows on this page present through DirectComposition, because both can show a " ++
             "material: the second one is made ready for it and this one starts with it. A composition window " ++
             "has no redirection surface, so GDI cannot draw into it and the GPU never stands down.", .{ .size = 12, .color = th.muted, .wrap = true });

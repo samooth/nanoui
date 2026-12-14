@@ -86,7 +86,7 @@ pub fn accordion(s: *State, c: *ui.Context) void {
     {
         const sec = page.section(c, "Accordion: one open at a time");
         defer sec.end();
-        const box = ui.div(c).column().w(520).gap(0);
+        const box = ui.div(c).column().wFull().maxW(520).gap(0);
         defer box.end();
         const qa = [_][2][]const u8{
             .{ "What is nanoui?", "A desktop framework in Zig: web pages with typed IPC, or native UI it draws itself." },
@@ -105,7 +105,7 @@ pub fn accordion(s: *State, c: *ui.Context) void {
     {
         const sec = page.section(c, "Collapsible: on its own");
         defer sec.end();
-        const box = ui.div(c).column().w(520);
+        const box = ui.div(c).column().wFull().maxW(520);
         defer box.end();
         if (kit.collapsible(c, "more", "Advanced options", &s.more)) |part| {
             defer part.end();
