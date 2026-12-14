@@ -141,7 +141,7 @@ pub const Map = struct {
             m.id = ui.hole(c, opts.key, opts.radius);
             m.seen = true;
             native.want(m);
-        } else placeholder(c, opts);
+        } else placeholder(c, opts, m);
     }
 
     fn setLines(m: *Map, first: ?Line, more: []const Line) void {
@@ -173,15 +173,57 @@ pub const Map = struct {
     }
 };
 
-/// Off iOS: a tinted box listing what the map would show.
-fn placeholder(c: *ui.Context, opts: Options) void {
+/// Off iOS: the camera's frame as a grid, with the lines and the pins
+/// where they would fall on MapKit.
+fn placeholder(c: *ui.Context, opts: Options, m: *const Map) void {
     c.next_key = opts.key;
-    const box = ui.div(c).sizeFull().column().center().gap(4).bg(c.theme.surface_hover).rounded(opts.radius);
+    const th = c.theme;
+    const box = ui.div(c).sizeFull().bg(th.surface_hover).rounded(opts.radius).clip();
     defer box.end();
-    ui.text(c, "Map", .{ .size = 15, .weight = .semibold, .color = c.theme.muted });
+    const cv = ui.canvas(c, .{ .width = .fill, .height = .fill });
+    const w = cv.size.w;
+    const h = cv.size.h;
+    if (w <= 8 or h <= 8) return;
+    const grid = th.border.alpha(0.6);
+    var x: f32 = 0;
+    while (x <= w) : (x += 48) cv.line(.{ .x = x, .y = 0 }, .{ .x = x, .y = h }, .{ .width = 1, .color = grid });
+    var y: f32 = 0;
+    while (y <= h) : (y += 48) cv.line(.{ .x = 0, .y = y }, .{ .x = w, .y = y }, .{ .width = 1, .color = grid });
+    for (m.segs.items, 0..) |seg, i| {
+        const at = m.segPoints(i);
+        const pts = c.alloc().alloc(ui.Point, at.len) catch continue;
+        for (at, 0..) |p, k| pts[k] = project(p, m.camera, w, h);
+        cv.polyline(pts, .{ .width = seg.width, .color = seg.color, .dash = if (seg.dashed) .{ 5, 4 } else null });
+    }
+    for (m.pins.items) |*p| {
+        const at = project(p.at, m.camera, w, h);
+        const col = if (p.style == .bus) th.text else (th.warning orelse th.accent);
+        if (p.selected) {
+            cv.ring(at, 11, 2, th.accent);
+            cv.circle(at, 7, col);
+        } else cv.circle(at, 5, col);
+        // Its label, beside the pin and kept inside the box.
+        const chip = ui.div(c).absolute().offset(@min(at.x + 9, w - 56), @max(at.y - 9, 0)).px(5).py(1).rounded(5).bg(th.surface);
+        defer chip.end();
+        ui.text(c, p.label(), .{ .size = 10, .color = th.text });
+    }
+    const cap = ui.div(c).absolute().offset(10, h - 24).px(6).py(2).rounded(4).bg(th.surface);
+    defer cap.end();
     var buf: [48]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "{d} pins", .{opts.pins.len}) catch "";
-    ui.text(c, line, .{ .size = 12, .color = c.theme.muted });
+    const n = m.pins.items.len;
+    const line = std.fmt.bufPrint(&buf, "Map · {d} pin{s}", .{ n, if (n == 1) "" else "s" }) catch "";
+    ui.text(c, line, .{ .size = 11, .color = th.muted });
+}
+
+/// Where `at` falls in a `w` × `h` box showing `camera`'s span, kept a
+/// little inside the edges so a pin off the camera still shows.
+fn project(at: Coord, camera: ?Camera, w: f32, h: f32) ui.Point {
+    const cam = camera orelse Camera{ .center = .{ .lat = 0, .lng = 0 } };
+    const span = @max(cam.span, 1e-6);
+    const aspect = @max(w, 1) / @max(h, 1);
+    const fx: f32 = @floatCast(0.5 + (at.lng - cam.center.lng) / (span * aspect));
+    const fy: f32 = @floatCast(0.5 - (at.lat - cam.center.lat) / span);
+    return .{ .x = std.math.clamp(fx, 0.02, 0.98) * w, .y = std.math.clamp(fy, 0.02, 0.98) * h };
 }
 
 test "a map keeps what it was asked to show, labels copied" {
@@ -206,4 +248,29 @@ test "a map keeps what it was asked to show, labels copied" {
     try std.testing.expectEqual(@as(usize, 3), m.segPoints(1).len);
     try std.testing.expectEqualStrings("83139", m.pins.items[0].label());
     try std.testing.expect(m.takeTap() == null);
+}
+
+test "the placeholder draws the pins and lines where the camera puts them" {
+    if (ios) return error.SkipZigTest;
+    const Page = struct {
+        m: Map,
+
+        fn view(p: *@This(), c: *ui.Context) void {
+            p.m.view(c, .{
+                .pins = &.{.{ .id = 7, .at = .{ .lat = 1.3, .lng = 103.9 }, .label = "83139", .selected = true }},
+                .line = .{ .points = &.{ .{ .lat = 1.29, .lng = 103.89 }, .{ .lat = 1.31, .lng = 103.91 } } },
+                .camera = .{ .center = .{ .lat = 1.3, .lng = 103.9 }, .span = 0.006 },
+            });
+        }
+    };
+    var page: Page = .{ .m = Map.init(std.testing.allocator) };
+    defer page.m.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(std.testing.allocator, .init(&page, Page.view), .{ .width = 400, .height = 300 });
+    defer t.deinit();
+    t.frame();
+    // The canvas has no size in the first frame: the next one draws.
+    t.frame();
+    try std.testing.expect(t.hasText("83139"));
+    try std.testing.expect(t.hasText("Map · 1 pin"));
 }
