@@ -177,11 +177,28 @@ pub const Gallery = struct {
         return g.demo(c);
     }
 
+    /// On a phone, Kit is the component pages themselves: the sidebar's list.
+    fn kitPages(g: *Gallery, c: *ui.Context) void {
+        const th = c.theme;
+        const sc = ui.div(c).column().wFull().grow().scrollY().p(24).gap(2);
+        defer sc.end();
+        ui.heading(c, "Kit components");
+        for (catalog.components, 0..) |comp, i| {
+            const row = ui.div(c).row().wFull().h(44).px(10).itemsCenter().gap(10).rounded(8).hover(th.text.alpha(0.05)).control();
+            defer row.end();
+            if (row.clicked()) g.page = catalog.first_component + i;
+            ui.text(c, comp.name, .{ .size = 14 });
+        }
+    }
+
     fn demo(g: *Gallery, c: *ui.Context) void {
         if (g.page == 3) return g.bigList(c);
         if (g.page == 4) return g.glass.view(c);
         if (g.page == 5) return g.motion.page(c);
-        if (g.page == 6) return g.kit.view(c, &g.appearance);
+        if (g.page == 6) {
+            if (phone.compact(c)) return g.kitPages(c);
+            return g.kit.view(c, &g.appearance);
+        }
         if (g.page == 7) return g.studio.view(c, &g.appearance);
         if (g.page == 8) {
             if (comptime web) {
