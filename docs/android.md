@@ -78,6 +78,22 @@ without a tactile response. Record the device, Android API level, and the
 result for each setting. If an API 29 handset is available, repeat there to
 exercise the platform fallback effects.
 
+## Display scale
+
+Layout is in points: the window's size and the system insets are divided
+by the display's density (`densityDpi / 160`). Frames rasterize at that
+density capped at 2 pixels per point (`max_render_scale` in
+`src/android/surface.zig`), and the system scales the frame up to the
+panel. On a 400 dpi phone the UI draws at 2× instead of
+2.5×, which cuts GPU fill time while the layout keeps its points. Text and
+antialiasing rasterize at the same capped scale, so they stay
+proportional; the CPU renderer, with no GPU to scale it, draws at the full
+density.
+
+`NANOUI_DEBUG=1` also logs each frame's timing split (build, layout,
+paint, then sync, draw and swap around present) in debug builds, which is
+how on-device frame costs are measured.
+
 ## Document picker
 
 The stock NativeActivity cannot receive a document picker's result. An app can

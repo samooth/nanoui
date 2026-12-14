@@ -1,6 +1,6 @@
 # nanoui Roadmap
 
-Baseline: **[`v0.14.18`](https://github.com/justrach/nanoui/releases/tag/v0.14.18)** (2026-12-09).
+Baseline: **[`v0.15.0`](https://github.com/justrach/nanoui/releases/tag/v0.15.0)** (2026-12-11).
 See [Benchmarks](benchmarks.md) for current macOS, iOS, iPadOS, CPU-raster, and Linux numbers, [CLI Reference](cli.md) for `nui` workflows, [docs/ios.md](ios.md) for iOS/iPadOS bundling, and [docs/android.md](android.md) for Android details.
 
 ---
@@ -52,7 +52,7 @@ See [Benchmarks](benchmarks.md) for current macOS, iOS, iPadOS, CPU-raster, and 
 ### `v0.15.0` — Cross-Platform Parity & Stacked Follow-ups
 
 - **Windows (`src/windows/`, `src/page_webview2*.zig`):** Add live WebView2 SDK smoke tests and host file-drop interception (`#276`) in Windows CI.
-- **Linux (`src/ui/opengl.zig`):** Add OpenGL vs. CPU parity tests for negative circular `clip_round` and nested masked `scroll_edge_fade`, plus Wayland HDR/fractional-scale polish.
+- **Linux (`src/ui/opengl.zig`):** Wayland HDR/fractional-scale polish (OpenGL vs. CPU parity tests for negative circular `clip_round` and nested masked `scroll_edge_fade` landed in `src/ui/tests_opengl.zig`).
 - **macOS (`src/page_webkit*.zig`, `tools/nui/`):** Finish prepared-file copy drags from macOS webview pages (`#275`, `#286`), provide a `WKURLSchemeHandler` / `WKContentRuleList` request-filtering helper for `PageOptions.allow_request`, and integrate `.app` / `.dmg` bundling and notarization into `nui`.
 - **Mobile parity (`src/ios/`, `src/android/`):** Close remaining share sheets/haptics, Android SAF (`#232` blocked on Java-free policy), scoped streaming for large mobile documents (`#278`), TalkBack accessibility, and 120 Hz pacing items listed below.
 
@@ -87,6 +87,6 @@ See [Benchmarks](benchmarks.md) for current macOS, iOS, iPadOS, CPU-raster, and 
 
 ### Linux, Windows & Web
 
-- **Linux (`src/linux/`, `src/page_webkitgtk.zig`, `src/ui/opengl.zig`):** Shipped GTK 4/3 runtime loading with explicit chooser parents (`#285`), StatusNotifierItem + dbusmenu trays, OpenGL 3.3 + CPU raster, `Key.insert` mapping (`#287`), bubblewrap messaging, `Page.loadRequest`, `PageOptions.file_drop`, `PageOptions.private` (per-page ephemeral session/context), navigation `PageOptions.allow_request`, Lean-proved startup/memory optimization (`74.3 ms` warm / `68.4 ms` headless first-frame, `40.7–84.8 MiB` idle PSS). Next: OpenGL vs. CPU circular clip & nested fade parity tests, Wayland HDR/fractional-scale polish.
+- **Linux (`src/linux/`, `src/page_webkitgtk.zig`, `src/ui/opengl.zig`):** Shipped GTK 4/3 runtime loading with explicit chooser parents (`#285`), StatusNotifierItem + dbusmenu trays, OpenGL 3.3 + CPU raster, `Key.insert` mapping (`#287`), bubblewrap messaging, `Page.loadRequest`, `PageOptions.file_drop`, `PageOptions.private` (per-page ephemeral session/context), navigation `PageOptions.allow_request`, Lean-proved startup/memory optimization (`74.3 ms` warm / `68.4 ms` headless first-frame, `40.7–84.8 MiB` idle PSS). Next: Wayland HDR/fractional-scale polish (circular clip and nested fade GL-vs-CPU parity tests are in).
 - **Windows (`src/windows/`, `src/ui/d3d11*.zig`, `src/page_webview2*.zig`):** Shipped D3D11 + shader caching, scRGB HDR swap chains + SDR retry gating, VBlank pacing + circular SDF parity, TaskDialog message boxes with custom labels & checkboxes (`#231`), WebView2 `private` / `allow_request` (fail-closed) / `loadRequest`. Next: live WebView2 SDK CI tests and [host interception of file drops](page-file-drop.md#platform-support-matrix) (`#276`).
 - **Web (`src/web/`, `tools/web/`):** Shipped `wasm32-wasi` WebGPU renderer + Worker host (`#225`), Canvas 2D startup & device-loss failover (`#240`) + Worker recovery (`#243`), browser color-scheme following (`#239`), DOM semantics/ARIA/IME/clipboard projection (`#241`, `#251`), browser font glyph fallback (`#249`), bounded `file_picker` (`#242`), default `app.html` shell with opt-in keyboard forwarding (`#238`), and `nui start --template page` / WASI build support (`#244`).
