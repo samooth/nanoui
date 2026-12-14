@@ -175,7 +175,7 @@ pub const Map = struct {
 
 /// Off iOS: the camera's frame as a grid, with the lines and the pins
 /// where they would fall on MapKit.
-fn placeholder(c: *ui.Context, opts: Options, m: *const Map) void {
+fn placeholder(c: *ui.Context, opts: Options, m: *Map) void {
     c.next_key = opts.key;
     const th = c.theme;
     const box = ui.div(c).sizeFull().bg(th.surface_hover).rounded(opts.radius).clip();
@@ -202,9 +202,11 @@ fn placeholder(c: *ui.Context, opts: Options, m: *const Map) void {
             cv.ring(at, 11, 2, th.accent);
             cv.circle(at, 7, col);
         } else cv.circle(at, 5, col);
-        // Its label, beside the pin and kept inside the box.
-        const chip = ui.div(c).absolute().offset(@min(at.x + 9, w - 56), @max(at.y - 9, 0)).px(5).py(1).rounded(5).bg(th.surface);
+        // Its label, beside the pin and kept inside the box. Tapping it is
+        // what MapKit's annotation callout would give: the pin's id.
+        const chip = ui.div(c).absolute().offset(@min(at.x + 9, w - 56), @max(at.y - 9, 0)).px(5).py(1).rounded(5).bg(th.surface).control();
         defer chip.end();
+        if (chip.clicked()) m.tapped = p.id;
         ui.text(c, p.label(), .{ .size = 10, .color = th.text });
     }
     const cap = ui.div(c).absolute().offset(10, h - 24).px(6).py(2).rounded(4).bg(th.surface);
@@ -273,4 +275,8 @@ test "the placeholder draws the pins and lines where the camera puts them" {
     t.frame();
     try std.testing.expect(t.hasText("83139"));
     try std.testing.expect(t.hasText("Map · 1 pin"));
+    // The label is a tap target: it reports the pin's id, as MapKit does.
+    try t.clickText("83139");
+    t.frame();
+    try std.testing.expectEqual(@as(?u64, 7), page.m.takeTap());
 }
