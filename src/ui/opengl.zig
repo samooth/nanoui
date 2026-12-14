@@ -47,6 +47,11 @@ const Target = struct {
 pub const Renderer = struct {
     /// OpenGL ES 3, not OpenGL 3.3.
     es: bool = false,
+    /// Draw straight into the caller's framebuffer, skipping the
+    /// intermediate FBO and its full-screen blit, unless the scene has
+    /// glass (whose backdrop is read from that FBO). Window surfaces set
+    /// this; a caller that reads the frame back (`read`) leaves it off.
+    direct: bool = false,
     quad: u32,
     pane: u32,
     down: u32,
@@ -150,16 +155,22 @@ pub const Renderer = struct {
     }
 
     /// Draws `instances` over `clear`, `size` points at `scale`, into the
-    /// renderer's frame, then copies it to framebuffer `target`.
+    /// renderer's frame, then copies it to framebuffer `target`; with
+    /// `direct` and no glass in the scene, straight into `target` instead
+    /// (layer groups still render to their own FBOs and composite onto it).
     pub fn draw(r: *Renderer, instances: []const gpu.Instance, size: types.Size, scale: f32, clear: types.Color, target: u32, time: f64) void {
         const g = &gl.api;
         const w: usize = @intFromFloat(@max(1, @round(size.w * scale)));
         const h: usize = @intFromFloat(@max(1, @round(size.h * scale)));
-        r.frame.reserve(w, h, true, r.bgra());
+        const plain = r.direct and blk: {
+            for (instances) |i| if (i.kind == gpu.Kind.glass) break :blk false;
+            break :blk true;
+        };
+        if (!plain) r.frame.reserve(w, h, true, r.bgra());
         for ([_]u32{ gl.DITHER, gl.SCISSOR_TEST, gl.DEPTH_TEST }) |cap| g.glDisable(cap);
         // OpenGL ES has no switch for it: its framebuffers aren't sRGB.
         if (!r.es) g.glDisable(gl.FRAMEBUFFER_SRGB);
-        g.glBindFramebuffer(gl.FRAMEBUFFER, r.frame.fbo);
+        g.glBindFramebuffer(gl.FRAMEBUFFER, if (plain) target else r.frame.fbo);
         g.glViewport(0, 0, @intCast(w), @intCast(h));
         // Opaque, but a clear of nothing at all is kept (a transparent
         // window's, whose GL area has an alpha channel).
@@ -170,6 +181,16 @@ pub const Renderer = struct {
             g.glBufferData(gl.ARRAY_BUFFER, @intCast(instances.len * stride), instances.ptr, gl.STREAM_DRAW);
         }
         r.group_texture = 0;
+        if (plain) {
+            // Groups composite onto the frame `drawSpan` believes is the
+            // parent: the target itself, for this call only. The renderer's
+            // own frame (and a later `read`) is untouched.
+            const saved = r.frame;
+            r.frame = .{ .fbo = target, .w = w, .h = h };
+            r.drawSpan(instances, size, scale, 0, instances.len, 0, time, false);
+            r.frame = saved;
+            return;
+        }
         r.drawSpan(instances, size, scale, 0, instances.len, 0, time, false);
         g.glBindFramebuffer(gl.READ_FRAMEBUFFER, r.frame.fbo);
         g.glBindFramebuffer(gl.DRAW_FRAMEBUFFER, target);

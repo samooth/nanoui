@@ -72,15 +72,19 @@ pub fn start(area: *gtk.Widget) !opengl.Renderer {
     }
     const version: []const u8 = if (gl.api.glGetString(gl.VERSION)) |v| std.mem.span(v) else "";
     if (std.mem.startsWith(u8, version, "OpenGL ES")) {
-        return opengl.Renderer.initEs() catch |err| {
+        var r = opengl.Renderer.initEs() catch |err| {
             std.log.err("nanoui: OpenGL ES renderer failed: {s}", .{@errorName(err)});
             return err;
         };
+        r.direct = true;
+        return r;
     }
-    return opengl.Renderer.init() catch |err| {
+    var r = opengl.Renderer.init() catch |err| {
         std.log.err("nanoui: OpenGL renderer failed: {s}", .{@errorName(err)});
         return err;
     };
+    r.direct = true;
+    return r;
 }
 
 /// The GPU the current context draws on, as the driver names it.

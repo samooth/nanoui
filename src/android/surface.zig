@@ -52,6 +52,10 @@ pub const Surface = struct {
     theme_override: ?Theme,
     /// Last view choice. A fixed window theme takes precedence.
     theme_chosen: ?Theme = null,
+    /// The last present's split (printed under NANOUI_DEBUG with the frame's).
+    dbg_sync_ms: f64 = 0,
+    dbg_draw_ms: f64 = 0,
+    dbg_swap_ms: f64 = 0,
     full_bleed: bool,
     touch: touch.State = .{},
     /// The edit menu over the selection or the caret (`edit_menu.zig`).
@@ -203,7 +207,10 @@ pub const Surface = struct {
         // this one since: the frame waits for it to show again.
         const app = self.app;
         if (self.canDraw()) {
-            if (self.present()) {
+            const tp0 = clock.now();
+            const presented = self.present();
+            if (app.debug) std.debug.print("nanoui: frame build {d:.2}ms layout {d:.2}ms paint {d:.2}ms present {d:.2}ms sync {d:.1}ms draw {d:.1}ms swap {d:.1}ms retained {} nodes {d} instances {d}\n", .{ c.stats.build_ms, c.stats.layout_ms, c.stats.paint_ms, (clock.now() - tp0) * 1000, self.dbg_sync_ms, self.dbg_draw_ms, self.dbg_swap_ms, r.retained, c.stats.nodes, c.stats.instances });
+            if (presented) {
                 app.barsFor(!c.theme.dark);
                 @import("access.zig").publish(self);
             }
@@ -248,12 +255,21 @@ pub const Surface = struct {
                     return self.presentCpu();
                 };
                 self.ctx.renderer = "OpenGL ES";
+                if (self.renderer) |*r| r.direct = true;
             }
             const r = &self.renderer.?;
             self.text.images.device_side = opengl.Renderer.maxTextureSide();
+            const ts = clock.now();
             r.sync(self.text.atlas.mask(), self.text.atlas.generation, self.text.images.pictures(), self.text.images.generation);
+            const td = clock.now();
             r.draw(self.instances.items, self.size, self.scale, self.ctx.theme.background, 0, self.ctx.time);
-            if (g.swap()) return true;
+            const tw = clock.now();
+            self.dbg_sync_ms = (td - ts) * 1000;
+            self.dbg_draw_ms = (tw - td) * 1000;
+            if (g.swap()) {
+                self.dbg_swap_ms = (clock.now() - tw) * 1000;
+                return true;
+            }
             app.cpuFromNow();
         }
         return self.presentCpu();
