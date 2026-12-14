@@ -180,8 +180,10 @@ pub const Gallery = struct {
     /// On a phone, Kit is the component pages themselves: the sidebar's list.
     fn kitPages(g: *Gallery, c: *ui.Context) void {
         const th = c.theme;
-        const sc = ui.div(c).column().wFull().grow().scrollY().p(24).gap(2);
-        defer sc.end();
+        // A row is the parent, so grow() is the width: the height must be
+        // asked for, or the scroll box collapses to its heading.
+        ui.scroll(c, .{ .grow = 1, .height = .fill, .padding = .all(24), .gap = 2 });
+        defer ui.end(c);
         ui.heading(c, "Kit components");
         for (catalog.components, 0..) |comp, i| {
             const row = ui.div(c).row().wFull().h(44).px(10).itemsCenter().gap(10).rounded(8).hover(th.text.alpha(0.05)).control();

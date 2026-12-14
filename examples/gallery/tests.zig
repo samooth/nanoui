@@ -443,3 +443,21 @@ test "gallery secure prompt hides secret from accessibility, cancels once, and w
     try expectNoSecretLeak(&t, "my-api-key");
     try testing.expect(t.hasText("Submitted (10 bytes, redacted)"));
 }
+
+test "on a phone, Kit lists its component pages" {
+    var g: Gallery = .{};
+    defer g.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&g, Gallery.view), .{ .width = 390, .height = 844 });
+    defer t.deinit();
+    t.settle(2);
+    try t.clickText("Kit");
+    t.settle(10);
+    try testing.expect(g.open);
+    // Not just laid out: the first component's row must be on screen, under
+    // the heading (a scroll box without a height keeps only its heading).
+    const kit_heading = t.findText("Kit components") orelse return error.NoHeading;
+    const button = t.findText("Button") orelse return error.NoComponentRow;
+    try testing.expect(button.y > kit_heading.y);
+    try testing.expect(button.y + button.h < 844);
+}
