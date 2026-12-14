@@ -19,8 +19,15 @@ const stride = @sizeOf(gpu.Instance);
 const Target = struct {
     texture: u32 = 0,
     fbo: u32 = 0,
+    /// The target's whole allocation; `rw` × `rh` of it is what was drawn.
     w: usize = 0,
     h: usize = 0,
+    rw: usize = 0,
+    rh: usize = 0,
+    /// Where this target's (0, 0) sits in the frame, in pixels from its
+    /// bottom left: groups render at their own rect, not the whole frame.
+    ox: usize = 0,
+    oy: usize = 0,
 
     /// At least `w` × `h` (exactly, when `exact`), made or remade.
     fn reserve(t: *Target, w: usize, h: usize, exact: bool, format: u32) void {
@@ -73,6 +80,9 @@ pub const Renderer = struct {
     frame: Target = .{},
     groups: std.ArrayList(Target) = .empty,
     group_texture: u32 = 0,
+    /// The group layer's origin while its composite quad draws, in the
+    /// parent's pixels: the shader reads the group from there.
+    group_origin: [2]f32 = .{ 0, 0 },
     /// A pane's backdrop ends in `a`; `b` holds the blur between passes.
     a: Target = .{},
     b: Target = .{},
@@ -171,6 +181,8 @@ pub const Renderer = struct {
             break :blk true;
         };
         if (!plain) r.frame.reserve(w, h, true, r.bgra());
+        r.frame.rw = w;
+        r.frame.rh = h;
         for ([_]u32{ gl.DITHER, gl.SCISSOR_TEST, gl.DEPTH_TEST }) |cap| g.glDisable(cap);
         // OpenGL ES has no switch for it: its framebuffers aren't sRGB.
         if (!r.es) g.glDisable(gl.FRAMEBUFFER_SRGB);
@@ -190,7 +202,7 @@ pub const Renderer = struct {
             // parent: the target itself, for this call only. The renderer's
             // own frame (and a later `read`) is untouched.
             const saved = r.frame;
-            r.frame = .{ .fbo = target, .w = w, .h = h };
+            r.frame = .{ .fbo = target, .w = w, .h = h, .rw = w, .rh = h };
             r.drawSpan(instances, size, scale, 0, instances.len, 0, time, false);
             r.frame = saved;
             return;
@@ -231,25 +243,82 @@ pub const Renderer = struct {
                 }
             }
             while (r.groups.items.len <= depth) r.groups.append(std.heap.page_allocator, .{}) catch return;
-            var group = r.groups.items[depth];
-            group.reserve(r.frame.w, r.frame.h, true, r.bgra());
             const parent = r.frame;
+            const vw: i32 = @intFromFloat(@max(1, @round(size.w * scale)));
+            const vh: i32 = @intFromFloat(@max(1, @round(size.h * scale)));
+            var group = r.groups.items[depth];
+            // Its own rect, unless it holds glass: a pane reads its
+            // backdrop in the parent's coordinates, so that keeps them.
+            var local: [4]usize = .{ 0, 0, parent.rw, parent.rh };
+            if (!masked or !containsGlass(instances, end + 1, close)) {
+                local = groupRegion(instances[end].rect, scale, parent, @intCast(vh)) orelse {
+                    first = close + 1;
+                    continue;
+                };
+            }
+            const gw = local[2] - local[0];
+            const gh = local[3] - local[1];
+            group.reserve(gw, gh, false, r.bgra());
+            group.rw = gw;
+            group.rh = gh;
+            group.ox = parent.ox + local[0];
+            group.oy = parent.oy + local[1];
             r.frame = group;
             r.group_texture = 0;
             g.glActiveTexture(gl.TEXTURE0 + 2);
             g.glBindTexture(gl.TEXTURE_2D, 0);
             g.glBindFramebuffer(gl.FRAMEBUFFER, group.fbo);
+            // The frame's pixels keep their own meaning: the group's
+            // content lands at its rect by moving the viewport's origin.
+            g.glViewport(-@as(i32, @intCast(group.ox)), -@as(i32, @intCast(group.oy)), vw, vh);
+            g.glEnable(gl.SCISSOR_TEST);
+            g.glScissor(0, 0, @intCast(gw), @intCast(gh));
             g.glClearColor(0, 0, 0, 0);
             g.glClear(gl.COLOR_BUFFER_BIT);
+            g.glDisable(gl.SCISSOR_TEST);
             r.drawSpan(instances, size, scale, end + 1, close, depth + 1, time, !masked);
             r.groups.items[depth] = r.frame;
             r.frame = parent;
             g.glBindFramebuffer(gl.FRAMEBUFFER, parent.fbo);
+            g.glViewport(-@as(i32, @intCast(parent.ox)), -@as(i32, @intCast(parent.oy)), vw, vh);
             r.group_texture = group.texture;
+            r.group_origin = .{ @floatFromInt(local[0]), @floatFromInt(local[1]) };
             r.drawRange(r.quad, size, scale, close, 1, time);
+            r.group_origin = .{ 0, 0 };
             r.group_texture = 0;
             first = close + 1;
         }
+    }
+
+    /// Whether instances [from, to) hold a glass pane, nested groups too.
+    fn containsGlass(instances: []const gpu.Instance, from: usize, to: usize) bool {
+        for (instances[from..to]) |i| {
+            if (i.kind == gpu.Kind.glass) return true;
+        }
+        return false;
+    }
+
+    /// One edge of a rect in pixels, clamped to `hi`; `up` rounds it out.
+    fn pxEdge(v: f32, hi: usize, up: bool) usize {
+        const top: f32 = @floatFromInt(hi);
+        const c = @min(@max(v, 0), top);
+        if (c <= 0) return 0;
+        return @min(@as(usize, @intFromFloat(if (up) @ceil(c) else @floor(c))), hi);
+    }
+
+    /// The pixels a group's rect covers in `parent` (bottom-up, local to
+    /// it), clamped to what it drew; null when it covers none.
+    fn groupRegion(rect: [4]f32, scale: f32, parent: Target, full_h: usize) ?[4]usize {
+        const ox: f32 = @floatFromInt(parent.ox);
+        const oy: f32 = @floatFromInt(parent.oy);
+        const h: f32 = @floatFromInt(full_h);
+        const x0 = rect[0] * scale - ox;
+        const x1 = (rect[0] + rect[2]) * scale - ox;
+        const y0 = h - (rect[1] + rect[3]) * scale - oy;
+        const y1 = h - rect[1] * scale - oy;
+        const r: [4]usize = .{ pxEdge(x0, parent.rw, false), pxEdge(y0, parent.rh, false), pxEdge(x1, parent.rw, true), pxEdge(y1, parent.rh, true) };
+        if (r[2] <= r[0] or r[3] <= r[1]) return null;
+        return r;
     }
 
     /// The last frame's pixels: BGRA, premultiplied, top row first.
@@ -287,6 +356,7 @@ pub const Renderer = struct {
         g.glUseProgram(prog);
         g.glUniform2f(g.glGetUniformLocation(prog, "viewport"), size.w, size.h);
         g.glUniform1f(g.glGetUniformLocation(prog, "scale"), scale);
+        g.glUniform2f(g.glGetUniformLocation(prog, "group_origin"), r.group_origin[0], r.group_origin[1]);
         g.glUniform1f(g.glGetUniformLocation(prog, "time"), @floatCast(time));
         g.glBindVertexArray(r.vao);
         g.glBindBuffer(gl.ARRAY_BUFFER, r.vbo);
@@ -331,7 +401,7 @@ pub const Renderer = struct {
     fn drawPane(r: *Renderer, instances: []const gpu.Instance, at: usize, size: types.Size, scale: f32, time: f64) void {
         if (!r.ensureGlass()) return;
         const g = &gl.api;
-        const b = glass.backdropFor(instances[at], scale, r.frame.w, r.frame.h) orelse return;
+        const b = glass.backdropFor(instances[at], scale, r.frame.rw, r.frame.rh) orelse return;
         const w: usize = @intCast(b.w);
         const h: usize = @intCast(b.h);
         r.a.reserve(w, h, false, r.bgra());
@@ -341,7 +411,7 @@ pub const Renderer = struct {
         g.glUseProgram(r.down);
         g.glUniform4i(g.glGetUniformLocation(r.down, "area"), b.area[0], b.area[1], b.area[2], b.area[3]);
         g.glUniform1i(g.glGetUniformLocation(r.down, "down"), b.down);
-        g.glUniform1i(g.glGetUniformLocation(r.down, "frame_height"), @intCast(r.frame.h));
+        g.glUniform1i(g.glGetUniformLocation(r.down, "frame_height"), @intCast(r.frame.rh));
         pass(r.down, r.frame.texture, &r.a, b, w, h);
         if (b.sigma > 0) {
             g.glUseProgram(r.blur);

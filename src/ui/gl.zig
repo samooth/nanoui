@@ -13,6 +13,7 @@ pub const Api = struct {
     glGetString: *const fn (name: u32) callconv(.c) ?[*:0]const u8,
     glGetIntegerv: *const fn (name: u32, data: *i32) callconv(.c) void,
     glViewport: *const fn (x: i32, y: i32, w: i32, h: i32) callconv(.c) void,
+    glScissor: *const fn (x: i32, y: i32, w: i32, h: i32) callconv(.c) void,
     glClearColor: *const fn (r: f32, g: f32, b: f32, a: f32) callconv(.c) void,
     glClear: *const fn (mask: u32) callconv(.c) void,
     glEnable: *const fn (cap: u32) callconv(.c) void,

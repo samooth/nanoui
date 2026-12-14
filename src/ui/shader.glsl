@@ -256,6 +256,9 @@ float clip_coverage() {
 uniform sampler2D atlas;
 uniform sampler2D images;
 uniform sampler2D group_layer;
+// The group layer's origin in the parent's pixels (a group draws into its
+// own rect, not the whole frame).
+uniform vec2 group_origin;
 
 // Shadows as GPUI draws them (after Evan Wallace's "fast rounded rectangle
 // shadows"): the box's coverage blurred by a Gaussian, exact along x with
@@ -346,7 +349,7 @@ vec4 shade() {
         float fade = 1.0;
         if (i_border_color.z > 0.0) fade = min(fade, clamp((v_world.y - i_border_color.x) / i_border_color.z, 0.0, 1.0));
         if (i_border_color.w > 0.0) fade = min(fade, clamp((i_border_color.y - v_world.y) / i_border_color.w, 0.0, 1.0));
-        return texelFetch(group_layer, ivec2(gl_FragCoord.xy), 0) * (i_color.a * fade);
+        return texelFetch(group_layer, ivec2(gl_FragCoord.xy - group_origin), 0) * (i_color.a * fade);
     }
     if (kind == 9.0) return vec4(0.0);
     if (kind == 6.0) return line_color();
