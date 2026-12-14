@@ -80,6 +80,7 @@ pub const table = table_mod.table;
 pub const range_mod = @import("range.zig");
 pub const rangeSlider = range_mod.rangeSlider;
 pub const carousel = @import("carousel.zig").carousel;
+pub const rating = @import("rating.zig").rating;
 
 const nav = @import("nav.zig");
 pub const tabs = nav.tabs;

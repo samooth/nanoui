@@ -429,3 +429,21 @@ test "a carousel turns by its arrows and wraps" {
     t.settle(1);
     try testing.expectEqual(@as(usize, 0), page.index);
 }
+
+test "a rating sets the value of the star clicked" {
+    const Page = struct {
+        value: usize = 3,
+        fn view(p: *@This(), c: *ui.Context) void {
+            _ = kit.rating(c, &p.value, .{});
+        }
+    };
+    var page: Page = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&page, Page.view), .{ .width = 300, .height = 100 });
+    defer t.deinit();
+    t.settle(1);
+    // The first star's box: 2 of padding around an 18 icon.
+    t.click(11, 11);
+    t.settle(1);
+    try testing.expectEqual(@as(usize, 1), page.value);
+}
