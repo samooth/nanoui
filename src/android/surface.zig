@@ -154,7 +154,7 @@ pub const Surface = struct {
 
     /// The densest a frame is drawn, however dense the display is: above
     /// that, fragments (and fill time) grow with no readable gain.
-    pub const max_render_scale: f32 = 2;
+    pub const max_render_scale: f32 = 1.75;
 
     /// Takes the raster scale the next frame draws at: the display's,
     /// capped while OpenGL ES draws it into a smaller frame.

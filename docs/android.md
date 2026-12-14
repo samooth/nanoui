@@ -82,10 +82,10 @@ exercise the platform fallback effects.
 
 Layout is in points: the window's size and the system insets are divided
 by the display's density (`densityDpi / 160`). Frames rasterize at that
-density capped at 2 pixels per point (`max_render_scale` in
+density capped at `max_render_scale` pixels per point (1.75, in
 `src/android/surface.zig`), and the system scales the frame up to the
-panel. On a 400 dpi phone the UI draws at 2× instead of
-2.5×, which cuts GPU fill time while the layout keeps its points. Text and
+panel. On a 400 dpi phone the UI draws at 1.75× instead of 2.5×, which
+cuts GPU fill time while the layout keeps its points. Text and
 antialiasing rasterize at the same capped scale, so they stay
 proportional; the CPU renderer, with no GPU to scale it, draws at the full
 density.
