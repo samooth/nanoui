@@ -126,7 +126,7 @@ Measured headlessly via `xcrun simctl spawn` on an `iPad Pro 13-inch (M5)` simul
 
 ## Android
 
-Live Android device/emulator hardware benchmarks are not yet captured on this host (no Android SDK/NDK installed locally). On a connected device or headless emulator (`sh tools/android/emulator.sh`), run:
+Device numbers are captured below on a connected Moto G14. For the CPU raster scenes on a connected device or headless emulator (`sh tools/android/emulator.sh`), run:
 
 ```sh
 cd hillclimb
@@ -150,6 +150,21 @@ Measured using Android's text and CPU renderer (`src/ui/text_tt.zig` + `src/ui/r
 | letters | 0.099 ms | 0.126 ms | 0.928 ms | 46 |
 
 Live Android devices with a GPU draw through OpenGL ES 3 (`src/android/egl.zig` + `src/ui/opengl.zig`), avoiding the CPU Gaussian shadow cost on `boxes` and `dashboard`.
+
+### On-device frame cadence (Moto G14, OpenGL ES 3)
+
+Host: Moto G14 (Unisoc T7250, Mali-G57 MP1), Android 14 (API 34), `1080×2400` at 400 dpi (`432×960` points), 60 Hz. Gallery `ReleaseFast`; cadence is the median gap between SurfaceFlinger `frameReady` timestamps (`adb shell dumpsys SurfaceFlinger --latency <layer>`) over a fling, 15-frame tail.
+
+| Gallery page | before the cap (2.5 px/pt) | cap 2.0 | cap 1.75 |
+|---|---:|---:|---:|
+| Home | 55.5 ms | 35.7 ms | 27.8 ms |
+| Motion | 122 ms | 79.2 ms | 63.8 ms |
+
+The no-cap and cap-2.0 rows were taken before the v0.15.0 sync and the cap-1.75 row after it; the device and method are the same.
+
+This is fragment work, not CPU: `build + layout + paint` is 2-5 ms a frame, `sync` 0.5 ms and `swap` 1.2 ms, with `draw` taking the rest. Rendering the home page at a quarter of its pixels cut its draw from 35 ms to 10.4 ms, so the GPU is fill-rate bound.
+
+At 1.75, Motion is still the heaviest page: draw 48.6 ms median, with no layer groups at all, glass panes worth about 15 ms of it (measured by disabling their passes), and quads covering 5.05 Mpx against a 1.27 Mpx frame.
 
 ---
 
