@@ -21,6 +21,10 @@ const portable = @import("http_portable.zig");
 
 pub const Header = struct { name: []const u8, value: []const u8 };
 
+/// One request. Nothing is kept between requests: a response's Set-Cookie
+/// is a header like any other, never sent back by itself (NSURLSession may
+/// keep it on Apple's systems). An app that needs a session sends its own
+/// `Cookie` header, the same everywhere.
 pub const Request = struct {
     url: []const u8,
     method: []const u8 = "GET",
