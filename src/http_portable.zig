@@ -287,6 +287,8 @@ const max_redirects = 20;
 /// doesn't go on to another host.
 fn send(io: Io, job: *Job) anyerror!void {
     const gpa = job.gpa;
+    var tls: Tls = .{};
+    defer if (has_tls) tls.deinit(gpa);
     var url = try gpa.dupe(u8, job.url);
     defer gpa.free(url);
     var method: []const u8 = job.method;
@@ -296,7 +298,7 @@ fn send(io: Io, job: *Job) anyerror!void {
     while (true) : (hops += 1) {
         const u = try parseUrl(url);
         const hop: Hop = .{ .url = url, .u = u, .method = method, .body = body, .private = private };
-        if (std.mem.eql(u8, u.scheme, "http")) try sendPlain(io, job, hop) else try sendTls(io, job, hop);
+        if (std.mem.eql(u8, u.scheme, "http")) try sendPlain(io, job, hop) else try sendTls(io, job, hop, &tls);
         const location = redirectTo(job.answer.*) orelse break;
         if (hops == max_redirects) return error.TooManyRedirects;
         const next = try resolveUrl(gpa, url, location);
@@ -332,20 +334,45 @@ fn sent(job: *const Job, i: usize, hop: Hop) bool {
 
 /// Linux, Windows and Android: Apple's systems come here only in this file's tests.
 const has_tls = builtin.os.tag != .macos and builtin.os.tag != .ios;
+const h2 = if (has_tls) @import("http_zig") else struct {};
 
-fn sendTls(io: Io, job: *Job, hop: Hop) anyerror!void {
+/// The chain's HTTPS session, kept while its hops stay on one origin: a
+/// redirect to the same host and port reuses the connection and handshake.
+const Tls = if (has_tls) struct {
+    session: ?*h2.Session = null,
+    host: []u8 = &.{},
+    port: u16 = 0,
+
+    fn get(t: *Tls, gpa: std.mem.Allocator, io: Io, host: []const u8, port: u16) !*h2.Session {
+        if (t.session) |s| {
+            if (t.port == port and std.mem.eql(u8, t.host, host)) return s;
+            t.deinit(gpa);
+        }
+        const s = try h2.Session.open(gpa, io, host, port);
+        errdefer s.close();
+        const copy = try gpa.dupe(u8, host);
+        t.* = .{ .session = s, .host = copy, .port = port };
+        return s;
+    }
+
+    fn deinit(t: *Tls, gpa: std.mem.Allocator) void {
+        if (t.session) |s| s.close();
+        gpa.free(t.host);
+        t.* = .{};
+    }
+} else struct {};
+
+fn sendTls(io: Io, job: *Job, hop: Hop, tls: *Tls) anyerror!void {
     if (!has_tls) return error.UnsupportedScheme;
     const gpa = job.gpa;
     var path_buf: [2048]u8 = undefined;
     const path = target(hop.u, &path_buf);
-    const h2 = @import("http_zig");
     var headers: std.ArrayList(h2.Header) = .empty;
     defer headers.deinit(gpa);
     for (job.names, job.values, 0..) |n, v, i| if (sent(job, i, hop)) try headers.append(gpa, .{ .name = n, .value = v });
     const authority = if (hop.u.port == 443) hop.u.host else try std.fmt.allocPrint(gpa, "{s}:{d}", .{ hop.u.host, hop.u.port });
     defer if (hop.u.port != 443) gpa.free(authority);
-    const s = try h2.Session.open(gpa, io, hop.u.host, hop.u.port);
-    defer s.close();
+    const s = try tls.get(gpa, io, hop.u.host, hop.u.port);
     var res = try s.request(.{ .method = hop.method, .scheme = "https", .authority = authority, .path = path, .extra = headers.items, .body = hop.body });
     defer res.deinit();
     for (res.headers) |h| if (h.name.len > 0 and h.name[0] != ':') try job.answer.addHeader(gpa, h.name, h.value);
