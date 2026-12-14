@@ -88,7 +88,6 @@ pub fn main(init: std.process.Init) !void {
         .title = "Safe triangle",
         .width = 720,
         .height = 420,
-        .theme = ui.Theme.light,
         .content = .{ .view = .init(&state, Demo.view) },
     });
     try app.run();
