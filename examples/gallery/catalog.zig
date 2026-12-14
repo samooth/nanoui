@@ -88,6 +88,9 @@ pub const components = [_]Component{
     .{ .id = "dialog", .name = "Dialog", .group = .overlays, .call = "kit.dialog(c, id, &open, .{ .title, .description, .ok, .cancel, .ok_variant })", .file = "src/kit/dialog.zig" },
     .{ .id = "sheet", .name = "Sheet", .group = .overlays, .call = "kit.sheet(c, id, &open, .{ .side, .size, .title })", .file = "src/kit/dialog.zig" },
     .{ .id = "toast", .name = "Toast", .group = .overlays, .call = "toaster.push(.{ .status, .title, .message, .duration })", .file = "src/kit/toast.zig" },
+    .{ .id = "table", .name = "Table", .group = .display, .call = "kit.table(c, .{ .columns, .rows, .selected, .sort, .max_height })", .file = "src/kit/table.zig" },
+    .{ .id = "range-slider", .name = "Range slider", .group = .forms, .call = "kit.rangeSlider(c, &low, &high, .{ .min, .max, .width, .label })", .file = "src/kit/range.zig" },
+    .{ .id = "carousel", .name = "Carousel", .group = .navigation, .call = "kit.carousel(c, &index, count, &draw, .{ .height, .controls })", .file = "src/kit/carousel.zig" },
 };
 
 pub const page_count = first_component + components.len;

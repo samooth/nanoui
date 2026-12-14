@@ -403,3 +403,29 @@ test "a range slider moves the nearer thumb and keeps its ends ordered" {
     t.settle(1);
     try testing.expect(page.low <= page.high);
 }
+
+test "a carousel turns by its arrows and wraps" {
+    const Page = struct {
+        index: usize = 0,
+        fn draw(c: *ui.Context, i: usize) void {
+            var buf: [16]u8 = undefined;
+            ui.text(c, std.fmt.bufPrint(&buf, "page {d}", .{i}) catch return, .{});
+        }
+        fn view(p: *@This(), c: *ui.Context) void {
+            _ = kit.carousel(c, &p.index, 3, &draw, .{});
+        }
+    };
+    var page: Page = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&page, Page.view), .{ .width = 400, .height = 300 });
+    defer t.deinit();
+    t.settle(1);
+    try testing.expect(t.hasText("page 0"));
+    try t.clickText(">");
+    t.settle(1);
+    try testing.expectEqual(@as(usize, 1), page.index);
+    try testing.expect(t.hasText("page 1"));
+    try t.clickText("<");
+    t.settle(1);
+    try testing.expectEqual(@as(usize, 0), page.index);
+}

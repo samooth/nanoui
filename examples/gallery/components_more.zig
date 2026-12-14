@@ -276,3 +276,46 @@ pub fn toast(s: *State, c: *ui.Context) void {
         } }).clicked) s.toaster.push(.{ .status = k.st, .title = k.title, .message = k.msg });
     }
 }
+
+pub fn table(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "Sortable headers, a chosen row, fixed columns");
+    defer sec.end();
+    const rows: [4]kit.table_mod.Row = .{
+        &.{ "Ada Lovelace", "36", "London" },
+        &.{ "Grace Hopper", "85", "New York" },
+        &.{ "Alan Turing", "41", "London" },
+        &.{ "Katherine Johnson", "101", "Hampton" },
+    };
+    _ = kit.table(c, .{
+        .columns = &.{
+            .{ .title = "Name" },
+            .{ .title = "Age", .width = .{ .px = 60 }, .alignment = .end },
+            .{ .title = "City" },
+        },
+        .rows = &rows,
+        .selected = &s.table_sel,
+        .sort = &s.table_sort,
+        .max_height = 220,
+    });
+}
+
+pub fn rangeSlider(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "Two ends of one track, kept in order");
+    defer sec.end();
+    _ = kit.rangeSlider(c, &s.range_lo, &s.range_hi, .{ .min = 0, .max = 100, .label = "Price" });
+    ui.text(c, c.print("{d:.0} - {d:.0}", .{ s.range_lo, s.range_hi }), .{ .size = 12, .color = c.theme.muted });
+}
+
+pub fn carousel(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "One page at a time: arrows, dots, wrap-around");
+    defer sec.end();
+    _ = kit.carousel(c, &s.slide, 3, &slidePage, .{ .height = 120 });
+}
+
+fn slidePage(c: *ui.Context, i: usize) void {
+    const titles = [_][]const u8{ "Springs", "Keyframes", "Presence" };
+    const box = ui.div(c).column().sizeFull().center().gap(6);
+    defer box.end();
+    ui.text(c, titles[i % titles.len], .{ .size = 18, .weight = .semibold });
+    ui.text(c, "a page's own content", .{ .size = 12, .color = c.theme.muted });
+}

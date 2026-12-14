@@ -43,6 +43,11 @@ pub const State = struct {
     dialog: bool = false,
     danger_dialog: bool = false,
     dialogs: @import("dialogs.zig").State = .{},
+    table_sel: ?usize = 1,
+    table_sort: kit.table_mod.Sort = .{},
+    range_lo: f32 = 20,
+    range_hi: f32 = 70,
+    slide: usize = 0,
     sheet: [3]bool = @splat(false),
 
     pub fn deinit(s: *State) void {
@@ -62,15 +67,16 @@ pub fn view(s: *State, c: *ui.Context, comp: catalog.Component, host_window: any
     ui.key(c, comp.id);
     const id = comp.id;
     inline for (.{
-        .{ "button", button },                 .{ "icon-button", iconButton },      .{ "tag", tag },
-        .{ "badge", badge },                   .{ "avatar", avatar },               .{ "kbd", kbd },
-        .{ "alert", alert },                   .{ "progress", progress },           .{ "ring", ring },
-        .{ "spinner", spinner },               .{ "skeleton", skeleton },           .{ "separator", separator },
-        .{ "empty", empty },                   .{ "timeline", more.timeline },      .{ "tabs", more.tabs },
-        .{ "breadcrumb", more.breadcrumb },    .{ "pagination", more.pagination },  .{ "accordion", more.accordion },
-        .{ "field", more.field },              .{ "radio-group", more.radioGroup }, .{ "select", more.select },
-        .{ "number-input", more.numberInput }, .{ "menu", more.menu },              .{ "popover", more.popover },
-        .{ "tooltip", more.tooltip },          .{ "dialog", dialog_page },          .{ "sheet", more.sheet },
+        .{ "button", button },                 .{ "icon-button", iconButton },        .{ "tag", tag },
+        .{ "badge", badge },                   .{ "avatar", avatar },                 .{ "kbd", kbd },
+        .{ "alert", alert },                   .{ "progress", progress },             .{ "ring", ring },
+        .{ "spinner", spinner },               .{ "skeleton", skeleton },             .{ "separator", separator },
+        .{ "empty", empty },                   .{ "timeline", more.timeline },        .{ "tabs", more.tabs },
+        .{ "breadcrumb", more.breadcrumb },    .{ "pagination", more.pagination },    .{ "accordion", more.accordion },
+        .{ "table", more.table },              .{ "range-slider", more.rangeSlider }, .{ "carousel", more.carousel },
+        .{ "field", more.field },              .{ "radio-group", more.radioGroup },   .{ "select", more.select },
+        .{ "number-input", more.numberInput }, .{ "menu", more.menu },                .{ "popover", more.popover },
+        .{ "tooltip", more.tooltip },          .{ "dialog", dialog_page },            .{ "sheet", more.sheet },
         .{ "toast", more.toast },
     }) |e| if (std.mem.eql(u8, id, e[0])) {
         if (comptime std.mem.eql(u8, e[0], "dialog")) more.dialog(s, c, host_window) else e[1](s, c);
