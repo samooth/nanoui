@@ -32,6 +32,55 @@ const PlainServer = struct {
     }
 };
 
+/// A server that accepts and holds its connections, answering nothing, until
+/// the test says to stop.
+const HoldServer = struct {
+    server: std.Io.net.Server,
+    io: std.Io,
+    stop: *std.atomic.Value(bool),
+
+    fn run(s: *HoldServer) void {
+        while (true) {
+            var stream = s.server.accept(s.io) catch return;
+            while (!s.stop.load(.acquire)) s.io.sleep(.fromMilliseconds(10), .awake) catch {};
+            stream.close(s.io);
+        }
+    }
+};
+
+test "HTTPS to a server that never answers times out" {
+    if (!tested) return error.SkipZigTest;
+    const gpa = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const any = try std.Io.net.IpAddress.parse("127.0.0.1", 0);
+    var stop = std.atomic.Value(bool).init(false);
+    var hold: HoldServer = .{ .server = try any.listen(io, .{ .reuse_address = true }), .io = io, .stop = &stop };
+    const thread = try std.Thread.spawn(.{}, HoldServer.run, .{&hold});
+    defer {
+        stop.store(true, .release);
+        // Shutdown wakes the blocked accept; the listener is closed only once
+        // its thread has returned (closing first makes accept fail on a BADF).
+        const listener: std.Io.net.Stream = .{ .socket = hold.server.socket };
+        listener.shutdown(io, .both) catch {};
+        thread.join();
+        hold.server.deinit(io);
+    }
+
+    const url = try std.fmt.allocPrint(gpa, "https://127.0.0.1:{d}/", .{hold.server.socket.address.getPort()});
+    defer gpa.free(url);
+    var answer: http.Answer = .{};
+    defer {
+        gpa.free(answer.body);
+        answer.freeHead(gpa);
+        if (answer.err_owned) gpa.free(answer.err);
+    }
+    portable.sendSync(gpa, .{ .url = url, .timeout = 1 }, &answer);
+    try std.testing.expectEqual(@as(u16, 0), answer.status);
+    try std.testing.expectEqualStrings("timed out", answer.err);
+}
+
 test "HTTPS to a server that doesn't speak TLS fails and says why" {
     if (!tested) return error.SkipZigTest;
     const gpa = std.testing.allocator;
@@ -46,8 +95,8 @@ test "HTTPS to a server that doesn't speak TLS fails and says why" {
         // alone would leave it waiting, and join with it).
         const listener: std.Io.net.Stream = .{ .socket = plain.server.socket };
         listener.shutdown(io, .both) catch {};
-        plain.server.deinit(io);
         thread.join();
+        plain.server.deinit(io);
     }
 
     const url = try std.fmt.allocPrint(gpa, "https://127.0.0.1:{d}/", .{plain.server.socket.address.getPort()});
