@@ -77,6 +77,8 @@ pub const Toaster = @import("toast.zig").Toaster;
 pub const picker = @import("picker.zig");
 pub const table_mod = @import("table.zig");
 pub const table = table_mod.table;
+pub const range_mod = @import("range.zig");
+pub const rangeSlider = range_mod.rangeSlider;
 
 const nav = @import("nav.zig");
 pub const tabs = nav.tabs;

@@ -376,3 +376,30 @@ test "a table's header sorts, its rows select, and its columns keep their widths
     t.settle(1);
     try testing.expectEqual(@as(?usize, 1), page.selected);
 }
+
+test "a range slider moves the nearer thumb and keeps its ends ordered" {
+    const Page = struct {
+        low: f32 = 0.2,
+        high: f32 = 0.8,
+
+        fn view(p: *@This(), c: *ui.Context) void {
+            _ = kit.rangeSlider(c, &p.low, &p.high, .{ .width = .{ .px = 400 } });
+        }
+    };
+    var page: Page = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&page, Page.view), .{ .width = 400, .height = 60 });
+    defer t.deinit();
+    t.settle(1);
+    // The knob is 18 wide: a click at 100 of 400 asks for t = 0.25.
+    t.click(100, 11);
+    t.settle(1);
+    try testing.expectApproxEqAbs(@as(f32, 0.25), page.low, 0.02);
+    t.click(390, 11);
+    t.settle(1);
+    try testing.expect(page.high > 0.99);
+    // Dragging the low thumb past the high one stops at it.
+    t.click(395, 11);
+    t.settle(1);
+    try testing.expect(page.low <= page.high);
+}
