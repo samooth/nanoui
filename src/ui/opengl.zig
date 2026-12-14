@@ -83,6 +83,9 @@ pub const Renderer = struct {
     /// The group layer's origin while its composite quad draws, in the
     /// parent's pixels: the shader reads the group from there.
     group_origin: [2]f32 = .{ 0, 0 },
+    /// This frame's layer groups: how many, and the pixels they cover.
+    stats_groups: usize = 0,
+    stats_group_px: usize = 0,
     /// A pane's backdrop ends in `a`; `b` holds the blur between passes.
     a: Target = .{},
     b: Target = .{},
@@ -197,6 +200,8 @@ pub const Renderer = struct {
             g.glBufferData(gl.ARRAY_BUFFER, @intCast(instances.len * stride), instances.ptr, gl.STREAM_DRAW);
         }
         r.group_texture = 0;
+        r.stats_groups = 0;
+        r.stats_group_px = 0;
         if (plain) {
             // Groups composite onto the frame `drawSpan` believes is the
             // parent: the target itself, for this call only. The renderer's
@@ -258,6 +263,8 @@ pub const Renderer = struct {
             }
             const gw = local[2] - local[0];
             const gh = local[3] - local[1];
+            r.stats_groups += 1;
+            r.stats_group_px += gw * gh;
             group.reserve(gw, gh, false, r.bgra());
             group.rw = gw;
             group.rh = gh;

@@ -227,7 +227,35 @@ pub const Surface = struct {
         if (self.canDraw()) {
             const tp0 = clock.now();
             const presented = self.present();
-            if (app.debug) std.debug.print("nanoui: frame build {d:.2}ms layout {d:.2}ms paint {d:.2}ms present {d:.2}ms sync {d:.1}ms draw {d:.1}ms swap {d:.1}ms retained {} nodes {d} instances {d}\n", .{ c.stats.build_ms, c.stats.layout_ms, c.stats.paint_ms, (clock.now() - tp0) * 1000, self.dbg_sync_ms, self.dbg_draw_ms, self.dbg_swap_ms, r.retained, c.stats.nodes, c.stats.instances });
+            if (app.debug) {
+                var quads: usize = 0;
+                var glyphs: usize = 0;
+                var shadows: usize = 0;
+                var panes: usize = 0;
+                var quad_px: f64 = 0;
+                var text_px: f64 = 0;
+                var shadow_px: f64 = 0;
+                var pane_px: f64 = 0;
+                const s2 = @as(f64, self.render_scale) * @as(f64, self.render_scale);
+                for (self.instances.items) |inst| {
+                    const k = inst.kind;
+                    const area = @as(f64, inst.rect[2]) * @as(f64, inst.rect[3]) * s2;
+                    if (k == 0) {
+                        quads += 1;
+                        quad_px += area;
+                    } else if (k == 1) {
+                        glyphs += 1;
+                        text_px += area;
+                    } else if (k == 2 or k == 5) {
+                        shadows += 1;
+                        shadow_px += area;
+                    } else if (k == 4) {
+                        panes += 1;
+                        pane_px += area;
+                    }
+                }
+                std.debug.print("nanoui: frame build {d:.2}ms layout {d:.2}ms paint {d:.2}ms present {d:.2}ms sync {d:.1}ms draw {d:.1}ms swap {d:.1}ms retained {} nodes {d} instances {d} quads {d} text {d} shadows {d} glass {d} groups {d} groupMpx {d:.2} quadMpx {d:.2} textMpx {d:.2} shadowMpx {d:.2} glassMpx {d:.2}\n", .{ c.stats.build_ms, c.stats.layout_ms, c.stats.paint_ms, (clock.now() - tp0) * 1000, self.dbg_sync_ms, self.dbg_draw_ms, self.dbg_swap_ms, r.retained, c.stats.nodes, c.stats.instances, quads, glyphs, shadows, panes, self.renderer.?.stats_groups, @as(f64, @floatFromInt(self.renderer.?.stats_group_px)) / 1e6, quad_px / 1e6, text_px / 1e6, shadow_px / 1e6, pane_px / 1e6 });
+            }
             if (presented) {
                 app.barsFor(!c.theme.dark);
                 @import("access.zig").publish(self);
