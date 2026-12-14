@@ -11,6 +11,7 @@ const gpu = @import("gpu.zig");
 const glass = @import("glass.zig");
 const raster = @import("raster.zig");
 const gl = @import("gl.zig");
+const clock = @import("clock.zig");
 
 const source = @embedFile("shader.glsl");
 const stride = @sizeOf(gpu.Instance);
@@ -86,6 +87,12 @@ pub const Renderer = struct {
     /// This frame's layer groups: how many, and the pixels they cover.
     stats_groups: usize = 0,
     stats_group_px: usize = 0,
+    /// With `profile` (the Android debug build), each pane pass finished and
+    /// timed: the downsampling, the blur, and the pane itself, in ms.
+    profile: bool = false,
+    dbg_down_ms: f64 = 0,
+    dbg_blur_ms: f64 = 0,
+    dbg_pane_ms: f64 = 0,
     /// A pane's backdrop ends in `a`; `b` holds the blur between passes.
     a: Target = .{},
     b: Target = .{},
@@ -202,6 +209,9 @@ pub const Renderer = struct {
         r.group_texture = 0;
         r.stats_groups = 0;
         r.stats_group_px = 0;
+        r.dbg_down_ms = 0;
+        r.dbg_blur_ms = 0;
+        r.dbg_pane_ms = 0;
         if (plain) {
             // Groups composite onto the frame `drawSpan` believes is the
             // parent: the target itself, for this call only. The renderer's
@@ -419,7 +429,14 @@ pub const Renderer = struct {
         g.glUniform4i(g.glGetUniformLocation(r.down, "area"), b.area[0], b.area[1], b.area[2], b.area[3]);
         g.glUniform1i(g.glGetUniformLocation(r.down, "down"), b.down);
         g.glUniform1i(g.glGetUniformLocation(r.down, "frame_height"), @intCast(r.frame.rh));
+        var t0: f64 = if (r.profile) clock.now() else 0;
         pass(r.down, r.frame.texture, &r.a, b, w, h);
+        if (r.profile) {
+            g.glFinish();
+            const t1 = clock.now();
+            r.dbg_down_ms += (t1 - t0) * 1000;
+            t0 = t1;
+        }
         if (b.sigma > 0) {
             g.glUseProgram(r.blur);
             g.glUniform1i(g.glGetUniformLocation(r.blur, "radius"), b.radius);
@@ -430,6 +447,12 @@ pub const Renderer = struct {
             g.glUniform2i(g.glGetUniformLocation(r.blur, "dir"), 0, 1);
             pass(r.blur, r.b.texture, &r.a, b, w, h);
         }
+        if (r.profile) {
+            g.glFinish();
+            const t1 = clock.now();
+            r.dbg_blur_ms += (t1 - t0) * 1000;
+            t0 = t1;
+        }
         g.glBindFramebuffer(gl.FRAMEBUFFER, r.frame.fbo);
         g.glViewport(0, 0, @intCast(r.frame.w), @intCast(r.frame.h));
         g.glUseProgram(r.pane);
@@ -438,6 +461,10 @@ pub const Renderer = struct {
         g.glUniform1f(g.glGetUniformLocation(r.pane, "down"), @floatFromInt(b.down));
         bindTexture(r.pane, "backdrop", 2, r.a.texture);
         r.drawRange(r.pane, size, scale, at, 1, time);
+        if (r.profile) {
+            g.glFinish();
+            r.dbg_pane_ms += (clock.now() - t0) * 1000;
+        }
     }
 
     /// One pass of a pane's backdrop: `prog` reading `src` into `dst`'s

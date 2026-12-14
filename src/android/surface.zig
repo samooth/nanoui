@@ -227,7 +227,7 @@ pub const Surface = struct {
         if (self.canDraw()) {
             const tp0 = clock.now();
             const presented = self.present();
-            if (app.debug) {
+            if (app.debug and self.renderer != null) {
                 var quads: usize = 0;
                 var glyphs: usize = 0;
                 var shadows: usize = 0;
@@ -254,7 +254,7 @@ pub const Surface = struct {
                         pane_px += area;
                     }
                 }
-                std.debug.print("nanoui: frame build {d:.2}ms layout {d:.2}ms paint {d:.2}ms present {d:.2}ms sync {d:.1}ms draw {d:.1}ms swap {d:.1}ms retained {} nodes {d} instances {d} quads {d} text {d} shadows {d} glass {d} groups {d} groupMpx {d:.2} quadMpx {d:.2} textMpx {d:.2} shadowMpx {d:.2} glassMpx {d:.2}\n", .{ c.stats.build_ms, c.stats.layout_ms, c.stats.paint_ms, (clock.now() - tp0) * 1000, self.dbg_sync_ms, self.dbg_draw_ms, self.dbg_swap_ms, r.retained, c.stats.nodes, c.stats.instances, quads, glyphs, shadows, panes, self.renderer.?.stats_groups, @as(f64, @floatFromInt(self.renderer.?.stats_group_px)) / 1e6, quad_px / 1e6, text_px / 1e6, shadow_px / 1e6, pane_px / 1e6 });
+                std.debug.print("nanoui: frame build {d:.2}ms layout {d:.2}ms paint {d:.2}ms present {d:.2}ms sync {d:.1}ms draw {d:.1}ms swap {d:.1}ms retained {} nodes {d} instances {d} quads {d} text {d} shadows {d} glass {d} groups {d} groupMpx {d:.2} quadMpx {d:.2} textMpx {d:.2} shadowMpx {d:.2} glassMpx {d:.2} down {d:.1}ms blur {d:.1}ms pane {d:.1}ms\n", .{ c.stats.build_ms, c.stats.layout_ms, c.stats.paint_ms, (clock.now() - tp0) * 1000, self.dbg_sync_ms, self.dbg_draw_ms, self.dbg_swap_ms, r.retained, c.stats.nodes, c.stats.instances, quads, glyphs, shadows, panes, self.renderer.?.stats_groups, @as(f64, @floatFromInt(self.renderer.?.stats_group_px)) / 1e6, quad_px / 1e6, text_px / 1e6, shadow_px / 1e6, pane_px / 1e6, self.renderer.?.dbg_down_ms, self.renderer.?.dbg_blur_ms, self.renderer.?.dbg_pane_ms });
             }
             if (presented) {
                 app.barsFor(!c.theme.dark);
@@ -312,6 +312,7 @@ pub const Surface = struct {
             const capped = self.render_scale < self.scale;
             r.direct = !capped;
             r.present_scale = if (capped) self.scale else 0;
+            r.profile = app.debug;
             r.draw(self.instances.items, self.size, self.render_scale, self.ctx.theme.background, 0, self.ctx.time);
             const tw = clock.now();
             self.dbg_sync_ms = (td - ts) * 1000;

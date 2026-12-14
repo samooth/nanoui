@@ -16,6 +16,7 @@ pub const Api = struct {
     glScissor: *const fn (x: i32, y: i32, w: i32, h: i32) callconv(.c) void,
     glClearColor: *const fn (r: f32, g: f32, b: f32, a: f32) callconv(.c) void,
     glClear: *const fn (mask: u32) callconv(.c) void,
+    glFinish: *const fn () callconv(.c) void,
     glEnable: *const fn (cap: u32) callconv(.c) void,
     glDisable: *const fn (cap: u32) callconv(.c) void,
     glBlendFunc: *const fn (src: u32, dst: u32) callconv(.c) void,
