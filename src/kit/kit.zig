@@ -75,6 +75,8 @@ pub const Toaster = @import("toast.zig").Toaster;
 /// Picker behaviour without presentation: stable-id highlight, row keys,
 /// an input-method guard and key intents (`kit.picker.step`, `keys`).
 pub const picker = @import("picker.zig");
+pub const table_mod = @import("table.zig");
+pub const table = table_mod.table;
 
 const nav = @import("nav.zig");
 pub const tabs = nav.tabs;

@@ -344,3 +344,35 @@ test "named kit progress exposes its real value and respects Reduce Motion" {
     try testing.expect(busy_hash.final() != initial_hash.final());
     try testing.expectEqual(@as(usize, 0), t.ctx.access.announcement_len);
 }
+
+test "a table's header sorts, its rows select, and its columns keep their widths" {
+    const Page = struct {
+        rows: [3]kit.table_mod.Row = .{ &.{ "Ada", "36" }, &.{ "Bob", "24" }, &.{ "Cy", "51" } },
+        selected: ?usize = null,
+        sort: kit.table_mod.Sort = .{},
+
+        fn view(p: *@This(), c: *ui.Context) void {
+            _ = kit.table(c, .{
+                .columns = &.{ .{ .title = "Name" }, .{ .title = "Age", .width = .{ .px = 60 }, .alignment = .end } },
+                .rows = &p.rows,
+                .selected = &p.selected,
+                .sort = &p.sort,
+            });
+        }
+    };
+    var page: Page = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&page, Page.view), .{ .width = 400, .height = 300 });
+    defer t.deinit();
+    t.settle(1);
+    try testing.expect(t.hasText("Ada") and t.hasText("36"));
+    try t.clickText("Age");
+    t.settle(1);
+    try testing.expectEqual(@as(usize, 1), page.sort.column);
+    try t.clickText("Age");
+    t.settle(1);
+    try testing.expect(page.sort.descending);
+    try t.clickText("Bob");
+    t.settle(1);
+    try testing.expectEqual(@as(?usize, 1), page.selected);
+}
