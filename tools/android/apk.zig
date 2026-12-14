@@ -368,6 +368,10 @@ pub fn apk(b: *std.Build, lib: *std.Build.Step.Compile, opts: Options) std.Build
     return signed;
 }
 
+/// The one keytool step of a build: every APK signs in parallel, and two
+/// keytools writing the same keystore race.
+var debug_keystore: ?std.Build.LazyPath = null;
+
 /// Android Studio's debug key, or one made for nanoui (in Zig's cache)
 /// where there is none: debug builds install over each other.
 fn debugKeystore(b: *std.Build) std.Build.LazyPath {
@@ -377,8 +381,10 @@ fn debugKeystore(b: *std.Build) std.Build.LazyPath {
         const studio = b.pathJoin(&.{ h, ".android", "debug.keystore" });
         if (std.Io.Dir.cwd().access(b.graph.io, studio, .{})) |_| return .{ .cwd_relative = studio } else |_| {}
     }
+    if (debug_keystore) |k| return k;
     const keytool = b.addSystemCommand(&.{ "keytool", "-genkeypair", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-alias", "androiddebugkey", "-storepass", "android", "-keypass", "android", "-dname", "CN=Android Debug,O=Android,C=US", "-keystore" });
-    return keytool.addOutputFileArg("debug.keystore");
+    debug_keystore = keytool.addOutputFileArg("debug.keystore");
+    return debug_keystore.?;
 }
 
 /// A step that fails with `why`, standing in for the APK.
