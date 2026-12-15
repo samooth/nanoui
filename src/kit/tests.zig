@@ -345,15 +345,24 @@ test "named kit progress exposes its real value and respects Reduce Motion" {
     try testing.expectEqual(@as(usize, 0), t.ctx.access.announcement_len);
 }
 
-test "a table's header sorts, its rows select, and its columns keep their widths" {
+test "a table's header sorts, its rows select, and its columns line up" {
     const Page = struct {
-        rows: [3]kit.table_mod.Row = .{ &.{ "Ada", "36" }, &.{ "Bob", "24" }, &.{ "Cy", "51" } },
+        rows: [3]kit.table_mod.Row = .{
+            &.{ "Ada Lovelace", "36", "x", "London" },
+            &.{ "Katherine Johnson", "101", "much longer note", "Hampton" },
+            &.{ "Cy", "51", "y", "New York" },
+        },
         selected: ?usize = null,
         sort: kit.table_mod.Sort = .{},
 
         fn view(p: *@This(), c: *ui.Context) void {
             _ = kit.table(c, .{
-                .columns = &.{ .{ .title = "Name" }, .{ .title = "Age", .width = .{ .px = 60 }, .alignment = .end } },
+                .columns = &.{
+                    .{ .title = "Name" },
+                    .{ .title = "Age", .width = .{ .px = 60 }, .alignment = .end },
+                    .{ .title = "Note", .width = .auto },
+                    .{ .title = "City" },
+                },
                 .rows = &p.rows,
                 .selected = &p.selected,
                 .sort = &p.sort,
@@ -362,17 +371,28 @@ test "a table's header sorts, its rows select, and its columns keep their widths
     };
     var page: Page = .{};
     var t: ui.Tester = undefined;
-    try t.init(testing.allocator, .init(&page, Page.view), .{ .width = 400, .height = 300 });
+    try t.init(testing.allocator, .init(&page, Page.view), .{ .width = 480, .height = 300 });
     defer t.deinit();
     t.settle(1);
-    try testing.expect(t.hasText("Ada") and t.hasText("36"));
+    try testing.expect(t.hasText("Ada Lovelace") and t.hasText("36"));
+    // The City column starts at the same x in the header and in every row,
+    // however long the cells before it are: widths belong to the table.
+    const city = t.findText("City").?;
+    for (&[_][]const u8{ "London", "Hampton", "New York" }) |s| {
+        try testing.expectApproxEqAbs(city.x, t.findText(s).?.x, 0.5);
+    }
+    try testing.expectApproxEqAbs(t.findText("Name").?.x, t.findText("Ada Lovelace").?.x, 0.5);
+    // The end-aligned ages end at the same edge in every row.
+    const age36 = t.findText("36").?;
+    const age101 = t.findText("101").?;
+    try testing.expectApproxEqAbs(age36.x + age36.w, age101.x + age101.w, 0.5);
     try t.clickText("Age");
     t.settle(1);
     try testing.expectEqual(@as(usize, 1), page.sort.column);
     try t.clickText("Age");
     t.settle(1);
     try testing.expect(page.sort.descending);
-    try t.clickText("Bob");
+    try t.clickText("Katherine Johnson");
     t.settle(1);
     try testing.expectEqual(@as(?usize, 1), page.selected);
 }
