@@ -81,6 +81,11 @@ pub const range_mod = @import("range.zig");
 pub const rangeSlider = range_mod.rangeSlider;
 pub const carousel = @import("carousel.zig").carousel;
 pub const rating = @import("rating.zig").rating;
+pub const choice = @import("choice.zig");
+pub const checkbox = choice.checkbox;
+pub const toggle = choice.toggle;
+pub const slider = choice.slider;
+pub const segmented = choice.segmented;
 
 const nav = @import("nav.zig");
 pub const tabs = nav.tabs;

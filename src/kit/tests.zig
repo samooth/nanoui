@@ -447,3 +447,40 @@ test "a rating sets the value of the star clicked" {
     t.settle(1);
     try testing.expectEqual(@as(usize, 1), page.value);
 }
+
+test "a checkbox and a switch flip on a click, a disabled one doesn't, and segmented picks" {
+    const Page = struct {
+        checked: bool = false,
+        switched: bool = true,
+        locked: bool = false,
+        seg: usize = 0,
+        level: f32 = 0.3,
+
+        fn view(p: *@This(), c: *ui.Context) void {
+            const col = ui.div(c).column().gap(8);
+            defer col.end();
+            _ = kit.checkbox(c, "Remember me", &p.checked, .{});
+            _ = kit.checkbox(c, "Locked", &p.locked, .{ .disabled = true });
+            _ = kit.toggle(c, "Notifications", &p.switched, .{});
+            _ = kit.segmented(c, "Size", &.{ "Small", "Medium", "Large" }, &p.seg, .{});
+            _ = kit.slider(c, "Volume", &p.level, .{ .width = 200 });
+        }
+    };
+    var page: Page = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&page, Page.view), .{ .width = 400, .height = 300 });
+    defer t.deinit();
+    t.settle(1);
+    try t.clickText("Remember me");
+    t.settle(1);
+    try testing.expect(page.checked);
+    try t.clickText("Locked");
+    t.settle(1);
+    try testing.expect(!page.locked);
+    try t.clickText("Notifications");
+    t.settle(1);
+    try testing.expect(!page.switched);
+    try t.clickText("Medium");
+    t.settle(1);
+    try testing.expectEqual(@as(usize, 1), page.seg);
+}

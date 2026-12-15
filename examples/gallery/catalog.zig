@@ -91,6 +91,11 @@ pub const components = [_]Component{
     .{ .id = "table", .name = "Table", .group = .display, .call = "kit.table(c, .{ .columns, .rows, .selected, .sort, .max_height })", .file = "src/kit/table.zig" },
     .{ .id = "range-slider", .name = "Range slider", .group = .forms, .call = "kit.rangeSlider(c, &low, &high, .{ .min, .max, .width, .label })", .file = "src/kit/range.zig" },
     .{ .id = "carousel", .name = "Carousel", .group = .navigation, .call = "kit.carousel(c, &index, count, &draw, .{ .height, .controls })", .file = "src/kit/carousel.zig" },
+    .{ .id = "checkbox", .name = "Checkbox", .group = .forms, .call = "kit.checkbox(c, label, &on, .{ .disabled })", .file = "src/kit/choice.zig" },
+    .{ .id = "toggle", .name = "Toggle", .group = .forms, .call = "kit.toggle(c, label, &on, .{ .disabled })", .file = "src/kit/choice.zig" },
+    .{ .id = "slider", .name = "Slider", .group = .forms, .call = "kit.slider(c, label, &value, .{ .min, .max, .width, .disabled })", .file = "src/kit/choice.zig" },
+    .{ .id = "segmented", .name = "Segmented", .group = .forms, .call = "kit.segmented(c, label, options, &selected, .{ .disabled })", .file = "src/kit/choice.zig" },
+    .{ .id = "rating", .name = "Rating", .group = .display, .call = "kit.rating(c, &value, .{ .max, .size })", .file = "src/kit/rating.zig" },
 };
 
 pub const page_count = first_component + components.len;

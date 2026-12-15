@@ -319,3 +319,38 @@ fn slidePage(c: *ui.Context, i: usize) void {
     ui.text(c, titles[i % titles.len], .{ .size = 18, .weight = .semibold });
     ui.text(c, "a page's own content", .{ .size = 12, .color = c.theme.muted });
 }
+
+pub fn checkbox(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "A click on the box or the label; disabled takes nothing");
+    defer sec.end();
+    _ = kit.checkbox(c, "Email me the digest", &s.check_on, .{});
+    _ = kit.checkbox(c, "Locked while saving", &s.check_locked, .{ .disabled = true });
+}
+
+pub fn toggle(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "The knob crosses to the chosen side");
+    defer sec.end();
+    _ = kit.toggle(c, "Notifications", &s.toggle_on, .{});
+    _ = kit.toggle(c, "Unavailable", &s.toggle_on, .{ .disabled = true });
+}
+
+pub fn slider(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "A labelled track with its value at the right");
+    defer sec.end();
+    _ = kit.slider(c, "Volume", &s.slider_v, .{ .width = 260 });
+    _ = kit.slider(c, "Locked", &s.slider_v, .{ .width = 260, .disabled = true });
+}
+
+pub fn segmented(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "One of a few, in a pill");
+    defer sec.end();
+    _ = kit.segmented(c, "Size", &.{ "Small", "Medium", "Large" }, &s.seg, .{});
+    _ = kit.segmented(c, "Locked", &.{ "A", "B" }, &s.seg, .{ .disabled = true });
+}
+
+pub fn rating(s: *State, c: *ui.Context) void {
+    const sec = page.section(c, "Stars: a click sets the value");
+    defer sec.end();
+    _ = kit.rating(c, &s.stars, .{});
+    ui.text(c, c.print("{d} of 5", .{s.stars}), .{ .size = 12, .color = c.theme.muted });
+}
