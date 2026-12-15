@@ -29,6 +29,15 @@ pub const Gallery = struct {
     /// On a phone: the open page is a component opened from the Kit list,
     /// so Back returns there instead of home.
     from_kit: bool = false,
+    /// The page and layout the last frame showed, and the scroll boxes
+    /// whose place is kept across pages (the phone list, the Kit list,
+    /// the sidebar): a page body opens at its top, those three where
+    /// they were left.
+    seen_page: usize = std.math.maxInt(usize),
+    seen_compact: bool = false,
+    scroll_home: u64 = 0,
+    scroll_kit: u64 = 0,
+    scroll_nav: u64 = 0,
     /// On a phone: the chip chosen over the list, and its search.
     chip: usize = 0,
     search: ui.TextBuffer = .{},
@@ -141,6 +150,16 @@ pub const Gallery = struct {
             .system => null,
         };
         g.palette.handleShortcuts(g, c);
+        // A page (or the phone/desktop layout) just changed: its body
+        // opens at the top, as a pushed page does.
+        {
+            const compact = phone.compact(c);
+            if (g.page != g.seen_page or compact != g.seen_compact) {
+                g.seen_page = g.page;
+                g.seen_compact = compact;
+                g.resetPageScrolls(c);
+            }
+        }
         if (phone.compact(c)) {
             phone.view(g, c);
         } else {
@@ -168,6 +187,26 @@ pub const Gallery = struct {
         g.palette.overlay(g, c);
     }
 
+    /// Clears every scroll offset but the phone list's, the Kit list's
+    /// and the sidebar's, whose places a page change keeps.
+    fn resetPageScrolls(g: *Gallery, c: *ui.Context) void {
+        const keep = [_]u64{ g.scroll_home, g.scroll_kit, g.scroll_nav };
+        var saved: [keep.len]f32 = @splat(0);
+        var has: [keep.len]bool = @splat(false);
+        for (keep, 0..) |id, i| {
+            if (id != 0) if (c.scroll.get(id)) |v| {
+                saved[i] = v;
+                has[i] = true;
+            };
+        }
+        c.scroll.clearRetainingCapacity();
+        c.scroll_x.clearRetainingCapacity();
+        c.overscroll.clearRetainingCapacity();
+        for (keep, 0..) |id, i| {
+            if (has[i]) c.scroll.put(c.gpa, id, saved[i]) catch {};
+        }
+    }
+
     /// The page shown, beside the sidebar or pushed on a phone.
     pub fn content(g: *Gallery, c: *ui.Context) void {
         // Beside the sidebar, a demo sits under the same fixed heading as the
@@ -185,8 +224,9 @@ pub const Gallery = struct {
         const th = c.theme;
         // A row is the parent, so grow() is the width: the height must be
         // asked for, or the scroll box collapses to its heading.
-        ui.scroll(c, .{ .grow = 1, .height = .fill, .padding = .all(24), .gap = 2 });
-        defer ui.end(c);
+        const list = ui.div(c).column().grow().hFull().p(24).gap(2).scrollY();
+        g.scroll_kit = c.node(list.index).id;
+        defer list.end();
         ui.heading(c, "Kit components");
         for (catalog.components, 0..) |comp, i| {
             const row = ui.div(c).row().wFull().h(44).px(10).itemsCenter().gap(10).rounded(8).hover(th.text.alpha(0.05)).control();

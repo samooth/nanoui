@@ -67,7 +67,8 @@ pub fn view(g: anytype, c: *ui.Context) void {
     }
     ui.divider(c);
     {
-        const nav = ui.div(c).column().wFull().grow().px(12).gap(2).scrollY().scrollEdgeFade(12).scrollBarIdle(3.0);
+        const nav = ui.div(c).column().wFull().grow().px(12).pb(8).gap(2).scrollY().scrollEdgeFade(12).scrollBarIdle(3.0);
+        g.scroll_nav = c.node(nav.index).id;
         defer nav.end();
         heading(c, "Foundations");
         for ([_]struct { usize, []const u8, []const u8 }{
