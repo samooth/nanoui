@@ -26,6 +26,9 @@ pub const Gallery = struct {
     page: usize = 0,
     /// On a phone: the page is open, pushed over the list of pages.
     open: bool = false,
+    /// On a phone: the open page is a component opened from the Kit list,
+    /// so Back returns there instead of home.
+    from_kit: bool = false,
     /// On a phone: the chip chosen over the list, and its search.
     chip: usize = 0,
     search: ui.TextBuffer = .{},
@@ -188,7 +191,10 @@ pub const Gallery = struct {
         for (catalog.components, 0..) |comp, i| {
             const row = ui.div(c).row().wFull().h(44).px(10).itemsCenter().gap(10).rounded(8).hover(th.text.alpha(0.05)).control();
             defer row.end();
-            if (row.clicked()) g.page = catalog.first_component + i;
+            if (row.clicked()) {
+                g.from_kit = true;
+                g.page = catalog.first_component + i;
+            }
             ui.text(c, comp.name, .{ .size = 14 });
         }
     }

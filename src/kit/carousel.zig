@@ -26,8 +26,8 @@ pub fn carousel(c: *ui.Context, index: *usize, count: usize, draw: *const fn (*u
             changed = true;
         }
         const page = ui.div(c).grow().hFull().rounded(10).bg(th.surface).border(th.border).clip();
-        defer page.end();
         draw(c, index.*);
+        page.end();
         if (opts.controls and count > 1 and ui.button(c, ">", .{}).clicked) {
             index.* = if (index.* == last) 0 else index.* + 1;
             changed = true;

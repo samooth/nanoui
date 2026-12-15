@@ -11,6 +11,7 @@ const kit = nanoui.kit;
 const motion = ui.motion;
 const picker = kit.picker;
 const phone = @import("phone.zig");
+const catalog = @import("catalog.zig");
 
 const Kind = enum {
     page,
@@ -34,11 +35,11 @@ const actions = [_]Entry{
     .{ .title = "Theme: Light", .subtitle = "Switch gallery to light theme", .icon = "sun.max", .kind = .theme_light },
     .{ .title = "Theme: Dark", .subtitle = "Switch gallery to dark theme", .icon = "moon.fill", .kind = .theme_dark },
     .{ .title = "Theme: System", .subtitle = "Follow operating system appearance", .icon = "circle.lefthalf.filled", .kind = .theme_system },
-    .{ .title = "Studio: Reset dock layout", .subtitle = "Restore default 3-pane workspace split", .icon = "rectangle.split.3x1", .kind = .reset_dock },
+    .{ .title = "Studio: Reset dock layout", .subtitle = "Restore default 3-pane workspace split", .icon = "rectangle.split.2x1", .kind = .reset_dock },
     .{ .title = "Studio: Toggle solo pane", .subtitle = "Focus or unfocus Transcript pane", .icon = "arrow.up.left.and.arrow.down.right", .kind = .toggle_solo },
 };
 
-const total_entries = phone.pages.len + actions.len;
+const total_entries = phone.pages.len + actions.len + catalog.components.len;
 
 const page_shortcuts = blk: {
     var labels: [phone.pages.len][]const u8 = undefined;
@@ -96,7 +97,16 @@ pub const Palette = struct {
                 .page = i,
             };
         }
-        return actions[i - phone.pages.len];
+        if (i < phone.pages.len + actions.len) return actions[i - phone.pages.len];
+        const ci = i - phone.pages.len - actions.len;
+        const comp = catalog.components[ci];
+        return .{
+            .title = comp.name,
+            .subtitle = comp.call,
+            .icon = "square.grid.2x2",
+            .kind = .page,
+            .page = catalog.first_component + ci,
+        };
     }
 
     fn collectMatches(p: *const Palette, out: *[total_entries]picker.Id) usize {

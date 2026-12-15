@@ -21,8 +21,8 @@ pub const pages = [_][2][]const u8{
     .{ "Glass", "sparkles" },
     .{ "Motion", "wand.and.stars" },
     .{ "Kit", "square.grid.2x2" },
-    .{ "Studio", "rectangle.split.3x1" },
-    .{ "Windows", "macwindow" },
+    .{ "Studio", "rectangle.split.2x1" },
+    .{ "Windows", "rectangle.on.rectangle" },
 };
 const tiles = [pages.len]u24{ 0x0a84ff, 0x30d158, 0xff9f0a, 0x5e5ce6, 0x64d2ff, 0xff375f, 0xbf5af2, 0x5ac8fa, 0x8e8e93 };
 /// A line under each page's name.
@@ -81,13 +81,15 @@ pub fn view(g: anytype, c: *ui.Context) void {
         .exit = .{ .x = w },
         .transition = .{ .spring = push },
     })) |f| {
-        const screen = ui.div(c).absolute().offset(0, 0).w(w).h(c.size.h).column().clip().bg(canvas(th))
+        // The parent's inner size, not the window's: a full-height screen
+        // would run under the navigation bar by exactly its inset.
+        const screen = ui.div(c).absolute().offset(0, 0).wFull().hFull().column().clip().bg(canvas(th))
             .shadow(.{ .color = .{ .a = if (th.dark) 0.5 else 0.12 }, .blur = 24, .x = -4 }).motion(f);
         defer screen.end();
         {
             const bar = ui.div(c).row().wFull().px(gutter - 8).pt(8 + mac_top).gap(8).itemsCenter();
             defer bar.end();
-            if (glassButton(c, "chevron.right", std.math.pi)) g.open = false;
+            if (glassButton(c, "chevron.right", std.math.pi)) back(g);
         }
         // A row, so the page's own grow() takes the width.
         const body = ui.div(c).row().wFull().grow();
@@ -96,7 +98,16 @@ pub fn view(g: anytype, c: *ui.Context) void {
     }
     // Escape (Android's Back) returns too, once the page didn't take it
     // and no field has the focus (it lets go of that first).
-    if (g.open and c.focused_text == null and c.shortcut(.{ .key = ui.Shortcut.escape })) g.open = false;
+    if (g.open and c.focused_text == null and c.shortcut(.{ .key = ui.Shortcut.escape })) back(g);
+}
+
+/// Back from the pushed page: to the Kit list when the page is a component
+/// opened from it, home otherwise.
+fn back(g: anytype) void {
+    if (g.from_kit) {
+        g.from_kit = false;
+        g.page = 6; // Kit, in `pages` above.
+    } else g.open = false;
 }
 
 /// A round glass button with a 44-point target; true when tapped.
@@ -124,6 +135,7 @@ fn home(g: anytype, c: *ui.Context) void {
             // + starts a task: the Tasks page, its field ready.
             if (glassButton(c, "plus", 0)) {
                 g.page = 1;
+                g.from_kit = false;
                 g.open = true;
             }
         }
@@ -160,6 +172,7 @@ fn home(g: anytype, c: *ui.Context) void {
         defer row.end();
         if (row.clicked()) {
             g.page = i;
+            g.from_kit = false;
             g.open = true;
         }
         {

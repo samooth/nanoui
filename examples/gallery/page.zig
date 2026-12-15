@@ -83,7 +83,7 @@ pub fn section(c: *ui.Context, label: []const u8) ui.Div {
     const s = ui.div(c).column().wFull().gap(12);
     var buf: [48]u8 = undefined;
     const caps = std.ascii.upperString(buf[0..@min(label.len, buf.len)], label[0..@min(label.len, buf.len)]);
-    ui.text(c, c.print("{s}", .{caps}), .{ .size = 11, .weight = .semibold, .color = c.theme.muted });
+    ui.text(c, c.print("{s}", .{caps}), .{ .size = 11, .weight = .semibold, .color = c.theme.muted, .wrap = true });
     return s;
 }
 
@@ -93,7 +93,7 @@ pub fn row(c: *ui.Context) ui.Div {
 
 /// A caption under or beside an example.
 pub fn note(c: *ui.Context, str: []const u8) void {
-    ui.text(c, str, .{ .size = 11.5, .color = c.theme.muted });
+    ui.text(c, str, .{ .size = 11.5, .color = c.theme.muted, .wrap = true });
 }
 
 /// The width a page's content has, beside the sidebar.

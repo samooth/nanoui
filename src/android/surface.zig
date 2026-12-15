@@ -208,6 +208,8 @@ pub const Surface = struct {
         self.syncRenderScale();
         const root: ui.View = if (self.full_bleed) self.view else .init(self, insideSafeArea);
         const r = frame_mod.run(c, root, &self.text, &self.instances, self.size, self.render_scale, self.theme(), dt, now - self.start_time);
+        // The keyboard coming up scrolls the caret above it, as iOS does.
+        const revealed = @import("../ui/scroll.zig").revealCaret(c, self.size.h - self.safeArea().bottom);
         if (a11y_action) @import("access.zig").finishApply(self);
         if (!self.dead and self.theme_override == null and !themes.sameChoice(self.theme_chosen, c.theme_chosen)) {
             self.theme_chosen = c.theme_chosen;
@@ -263,7 +265,7 @@ pub const Surface = struct {
         } else self.pending = true;
         self.in_frame = false;
         // No hover on a touch screen: what changed under a finger already drew.
-        const more = c.animating or r.hot_changed or self.touch.flinging();
+        const more = c.animating or r.hot_changed or self.touch.flinging() or revealed;
         if (more or self.pending) app.wantFrame() else if (c.frame_in) |s| app.wantFrameIn(s);
         if (!c.animating) self.last_frame_time = 0;
         // After the pace: the keyboard coming or going changes the insets.

@@ -441,6 +441,11 @@ test "a carousel turns by its arrows and wraps" {
     defer t.deinit();
     t.settle(1);
     try testing.expect(t.hasText("page 0"));
+    // The arrows flank the page: "<" left of it, ">" right of its title
+    // (a ">" drawn inside the page box would sit under the title instead).
+    const title = t.findText("page 0").?;
+    try testing.expect(t.findText("<").?.x < title.x);
+    try testing.expect(t.findText(">").?.x > title.x + title.w);
     try t.clickText(">");
     t.settle(1);
     try testing.expectEqual(@as(usize, 1), page.index);

@@ -44,7 +44,7 @@ pub fn table(c: *ui.Context, opts: Options) bool {
     const th = c.theme;
     const widths = columnWidths(c, opts);
     var changed = false;
-    const root = ui.div(c).column().wFull().border(th.border).rounded(8);
+    const root = ui.div(c).column().wFull().border(th.border).rounded(8).clip();
     defer root.end();
     {
         const head = ui.div(c).row().wFull().h(32).itemsCenter().px(10).gap(10).bg(th.surface);

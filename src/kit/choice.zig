@@ -61,6 +61,7 @@ pub fn toggle(c: *ui.Context, label: []const u8, on: *bool, opts: struct { disab
 pub fn slider(c: *ui.Context, label: []const u8, value: *f32, opts: struct { min: f32 = 0, max: f32 = 1, width: f32 = 220, disabled: bool = false }) bool {
     const t = kit.tokens(c);
     const col = ui.div(c).column().gap(6);
+    if (opts.disabled) c.node(col.index).style.opacity = 0.45;
     defer col.end();
     {
         const head = ui.div(c).row().w(opts.width).itemsCenter();
@@ -84,6 +85,7 @@ pub fn slider(c: *ui.Context, label: []const u8, value: *f32, opts: struct { min
 pub fn segmented(c: *ui.Context, label: []const u8, options: []const []const u8, selected: *usize, opts: struct { disabled: bool = false }) bool {
     const t = kit.tokens(c);
     const row = ui.div(c).row().gap(10).itemsCenter();
+    if (opts.disabled) c.node(row.index).style.opacity = 0.45;
     defer row.end();
     ui.text(c, label, .{ .size = 12.5, .color = t.foreground });
     var shown = selected.*;

@@ -1,5 +1,6 @@
 //! The component pages for the timeline, navigation, forms and overlays
 //! (`components.zig` has the rest).
+const std = @import("std");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const kit = nanoui.kit;
@@ -221,19 +222,22 @@ pub fn tooltip(_: *State, c: *ui.Context) void {
 }
 
 pub fn dialog(s: *State, c: *ui.Context, host_window: anytype) void {
-    const sec = page.section(c, "Confirm and destructive");
-    defer sec.end();
-    const r = page.row(c);
-    defer r.end();
-    if (kit.button(c, "Open dialog", .{}).clicked) s.dialog = true;
-    if (kit.button(c, "Delete project…", .{ .variant = .danger }).clicked) s.danger_dialog = true;
-    if (kit.dialog(c, "dialog", &s.dialog, .{ .title = "Rename the project?", .description = "Links to the old name keep working.", .ok = "Rename" })) |d| {
-        if (d.end() == .ok) s.toaster.push(.{ .status = .success, .title = "Renamed" });
+    {
+        const sec = page.section(c, "Confirm and destructive");
+        defer sec.end();
+        const r = page.row(c);
+        defer r.end();
+        if (kit.button(c, "Open dialog", .{}).clicked) s.dialog = true;
+        if (kit.button(c, "Delete project…", .{ .variant = .danger }).clicked) s.danger_dialog = true;
+        if (kit.dialog(c, "dialog", &s.dialog, .{ .title = "Rename the project?", .description = "Links to the old name keep working.", .ok = "Rename" })) |d| {
+            if (d.end() == .ok) s.toaster.push(.{ .status = .success, .title = "Renamed" });
+        }
+        if (kit.dialog(c, "danger-dialog", &s.danger_dialog, .{ .title = "Delete project?", .description = "Its files and history go too. This can't be undone.", .ok = "Delete", .ok_variant = .danger })) |d| {
+            _ = kit.alert(c, .{ .status = .danger, .title = "3 people use it", .description = "They'll lose access at once." });
+            if (d.end() == .ok) s.toaster.push(.{ .status = .danger, .title = "Deleted", .message = "The project is gone." });
+        }
     }
-    if (kit.dialog(c, "danger-dialog", &s.danger_dialog, .{ .title = "Delete project?", .description = "Its files and history go too. This can't be undone.", .ok = "Delete", .ok_variant = .danger })) |d| {
-        _ = kit.alert(c, .{ .status = .danger, .title = "3 people use it", .description = "They'll lose access at once." });
-        if (d.end() == .ok) s.toaster.push(.{ .status = .danger, .title = "Deleted", .message = "The project is gone." });
-    }
+    // The file-dialog sections stack under this one, not beside it.
     @import("dialogs.zig").view(&s.dialogs, c, host_window);
 }
 
@@ -277,22 +281,41 @@ pub fn toast(s: *State, c: *ui.Context) void {
     }
 }
 
+const SortCtx = struct { column: usize, descending: bool };
+
+fn lessRow(ctx: SortCtx, a: kit.table_mod.Row, b: kit.table_mod.Row) bool {
+    const x = if (ctx.column < a.len) a[ctx.column] else "";
+    const y = if (ctx.column < b.len) b[ctx.column] else "";
+    const ord = blk: {
+        if (ctx.column == 1) {
+            const xi = std.fmt.parseInt(i64, x, 10) catch null;
+            const yi = std.fmt.parseInt(i64, y, 10) catch null;
+            if (xi != null and yi != null) break :blk std.math.order(xi.?, yi.?);
+        }
+        break :blk std.mem.order(u8, x, y);
+    };
+    return if (ctx.descending) ord == .gt else ord == .lt;
+}
+
+/// The table demo's rows, ordered by the header sort it was asked for.
+fn sortTableRows(s: *State) void {
+    const want = s.table_sort;
+    if (want.column == s.table_applied.column and want.descending == s.table_applied.descending) return;
+    s.table_applied = want;
+    std.mem.sort(kit.table_mod.Row, &s.table_rows, SortCtx{ .column = want.column, .descending = want.descending }, lessRow);
+}
+
 pub fn table(s: *State, c: *ui.Context) void {
     const sec = page.section(c, "Sortable headers, a chosen row, fixed columns");
     defer sec.end();
-    const rows: [4]kit.table_mod.Row = .{
-        &.{ "Ada Lovelace", "36", "London" },
-        &.{ "Grace Hopper", "85", "New York" },
-        &.{ "Alan Turing", "41", "London" },
-        &.{ "Katherine Johnson", "101", "Hampton" },
-    };
+    sortTableRows(s);
     _ = kit.table(c, .{
         .columns = &.{
             .{ .title = "Name" },
             .{ .title = "Age", .width = .{ .px = 60 }, .alignment = .end },
             .{ .title = "City" },
         },
-        .rows = &rows,
+        .rows = &s.table_rows,
         .selected = &s.table_sel,
         .sort = &s.table_sort,
         .max_height = 220,
@@ -331,21 +354,21 @@ pub fn toggle(s: *State, c: *ui.Context) void {
     const sec = page.section(c, "The knob crosses to the chosen side");
     defer sec.end();
     _ = kit.toggle(c, "Notifications", &s.toggle_on, .{});
-    _ = kit.toggle(c, "Unavailable", &s.toggle_on, .{ .disabled = true });
+    _ = kit.toggle(c, "Unavailable", &s.toggle_locked, .{ .disabled = true });
 }
 
 pub fn slider(s: *State, c: *ui.Context) void {
     const sec = page.section(c, "A labelled track with its value at the right");
     defer sec.end();
     _ = kit.slider(c, "Volume", &s.slider_v, .{ .width = 260 });
-    _ = kit.slider(c, "Locked", &s.slider_v, .{ .width = 260, .disabled = true });
+    _ = kit.slider(c, "Locked", &s.slider_locked, .{ .width = 260, .disabled = true });
 }
 
 pub fn segmented(s: *State, c: *ui.Context) void {
     const sec = page.section(c, "One of a few, in a pill");
     defer sec.end();
     _ = kit.segmented(c, "Size", &.{ "Small", "Medium", "Large" }, &s.seg, .{});
-    _ = kit.segmented(c, "Locked", &.{ "A", "B" }, &s.seg, .{ .disabled = true });
+    _ = kit.segmented(c, "Locked", &.{ "A", "B" }, &s.seg_locked, .{ .disabled = true });
 }
 
 pub fn rating(s: *State, c: *ui.Context) void {

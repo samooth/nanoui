@@ -121,7 +121,7 @@ test "command palette: keyboard only, wrapping highlight, input-method keys stay
     try testing.expectEqualStrings("Controls", (try paletteSelected(&t)).?);
     // Up from the first entry wraps to the last; Down comes back.
     try testing.expect(t.shortcut(.{ .key = ui.Shortcut.up }));
-    try testing.expectEqual(@as(?kit.picker.Id, phone.pages.len + 4), g.palette.active);
+    try testing.expectEqual(@as(?kit.picker.Id, phone.pages.len + 5 + catalog.components.len - 1), g.palette.active);
     try testing.expect(t.shortcut(.{ .key = ui.Shortcut.down }));
     try testing.expectEqual(@as(?kit.picker.Id, 0), g.palette.active);
 
@@ -460,4 +460,14 @@ test "on a phone, Kit lists its component pages" {
     const button = t.findText("Button") orelse return error.NoComponentRow;
     try testing.expect(button.y > kit_heading.y);
     try testing.expect(button.y + button.h < 844);
+    // Scrolled to the end, the last component's row is whole and on
+    // screen: the list must not end under the area the bars cover.
+    t.scroll(195, 400, -400);
+    t.settle(2);
+    t.scroll(195, 400, -400);
+    t.settle(2);
+    t.scroll(195, 400, -400);
+    t.settle(2);
+    const rating = t.findText("Rating") orelse return error.NoLastRow;
+    try testing.expect(rating.y >= 0 and rating.y + rating.h <= 844);
 }
