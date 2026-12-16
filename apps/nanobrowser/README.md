@@ -36,8 +36,10 @@ typing, and update. It is not a browser to trust with a bank account.
 
 - **Not safe for hostile sites yet.** Nothing is sandboxed: a page's scripts, parsers and
   decoders share one process with everything else, in a language without memory safety.
-  CORS is only checked when a response is read (no preflights), and CSP and subresource
-  integrity are ignored. WebGL shaders reach the OpenGL driver without ANGLE validation;
+  CORS is only checked when a response is read (no preflights); CSP is enforced for what
+  the browser loads (scripts, styles, pictures, fonts, connections, frames, workers) but
+  not its reporting nor `'strict-dynamic'`'s trust propagation; subresource integrity is
+  ignored. WebGL shaders reach the OpenGL driver without ANGLE validation;
   the limited WGSL-to-Metal translator is not a complete WebGPU validator.
 - **Little is kept.** `localStorage` and history live for the life of the process. On
   Apple's systems the system's HTTP client also keeps cookies and a cache of its own on

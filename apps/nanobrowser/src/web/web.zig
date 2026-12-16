@@ -333,6 +333,8 @@ pub fn runUrl(p: *Page, code: []const u8) void {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
     percentDecode(gpa, code, &buf) catch return;
+    // The address's code is inline script to the page's policy.
+    if (!p.csp.allowsInline(.script, buf.items, null)) return;
     _ = w.vm.eval(buf.items, "javascript:") catch |e| w.report(e);
 }
 

@@ -191,7 +191,14 @@ fn answered(r: *Req, res: http.Response) void {
     if (p.dead) return;
     net.storeCookies(res, res.url);
     switch (kind) {
-        .document => p.documentArrived(res.status, res.body, res.url, res.header("content-type") orelse "", res.err),
+        .document => {
+            // The response's own policy, in place before what it says parses.
+            // Every header of that name is a policy of its own.
+            for (res.headers) |h| {
+                if (std.ascii.eqlIgnoreCase(h.name, "content-security-policy")) p.csp.add(p.arena(), h.value) catch {};
+            }
+            p.documentArrived(res.status, res.body, res.url, res.header("content-type") orelse "", res.err);
+        },
         .sheet => |slot| {
             p.sheets.asked -|= 1;
             sheetArrived(p, slot, res);
@@ -275,7 +282,7 @@ pub fn scan(p: *Page) void {
     frames.sweep(p);
     if (!p.icon_asked and p.frame == null and p.worker == null and p.state != .failed and !std.mem.startsWith(u8, p.final_url, "file:")) {
         p.icon_asked = true;
-        if (resolve(p, "/favicon.ico")) |u| send(p, u, "GET", "", .{ .icon = u });
+        if (resolve(p, "/favicon.ico")) |u| if (p.csp.allowsUrl(.img, p.url(), u)) send(p, u, "GET", "", .{ .icon = u });
     }
     pump(p);
 }
@@ -289,6 +296,8 @@ fn styleElement(p: *Page, n: *dom.Node) bool {
     const gop = p.sheets.seen.getOrPut(p.gpa, n) catch return false;
     if (gop.found_existing and gop.value_ptr.* == h) return false;
     gop.value_ptr.* = h;
+    // Inline style: its nonce, a hash of its text, or 'unsafe-inline'.
+    if (!p.csp.allowsInline(.style, n.textContent(p.arena()) catch "", n.attr("nonce"))) return false;
     const media = n.attr("media");
     const key = std.hash.Wyhash.hash(h, media orelse "\x00");
     const known = p.sheets.parsed.get(key);
@@ -355,7 +364,7 @@ fn linkElement(p: *Page, n: *dom.Node, changed: *bool) void {
     if (hasWord(rel, "icon")) {
         if (p.frame == null and (!p.icon_asked or p.icon == null)) if (resolve(p, href)) |u| {
             p.icon_asked = true;
-            send(p, u, "GET", "", .{ .icon = u });
+            if (p.csp.allowsUrl(.img, p.url(), u)) send(p, u, "GET", "", .{ .icon = u });
         };
         return;
     }
@@ -364,6 +373,7 @@ fn linkElement(p: *Page, n: *dom.Node, changed: *bool) void {
     if (gop.found_existing) return;
     gop.value_ptr.* = 0;
     const u = resolve(p, href) orelse return;
+    if (!p.csp.allowsUrl(.style, p.url(), u)) return;
     const slot_gop = p.sheets.slot_of.getOrPut(p.gpa, n) catch return;
     if (!slot_gop.found_existing) slot_gop.value_ptr.* = p.sheets.add(p.gpa, true) catch return;
     p.sheets.slots.items[slot_gop.value_ptr.*].scope = shadowOf(n);
@@ -433,6 +443,7 @@ fn askImports(p: *Page, parent: u32, sheet: *css.Sheet) void {
         const child = p.sheets.add(p.gpa, false) catch return;
         p.sheets.slots.items[parent].imports.append(p.gpa, child) catch return;
         p.sheets.slots.items[child].media = imp.media;
+        if (!p.csp.allowsUrl(.style, p.url(), imp.url)) continue;
         send(p, imp.url, "GET", "", .{ .sheet = child });
     }
 }
@@ -539,6 +550,13 @@ fn pump(p: *Page) void {
     while (q.asked < max_pictures and q.queue.items.len > 0) {
         const u = q.queue.orderedRemove(0);
         const pic = q.map.get(u) orelse continue;
+        // Not a picture the page's policy allows: it fails as one that 404s.
+        if (!p.csp.allowsUrl(.img, p.url(), u)) {
+            pic.state = .failed;
+            for (pic.nodes.items) |n| web.imageDone(p, n, false);
+            pic.nodes.clearRetainingCapacity();
+            continue;
+        }
         // In the address itself: no request, and no client to read it wrong.
         if (std.ascii.startsWithIgnoreCase(u, "data:")) {
             if (http.decodeData(p.arena(), u)) |bytes| {

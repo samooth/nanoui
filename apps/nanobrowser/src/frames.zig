@@ -373,11 +373,17 @@ fn wantedNow(p: *const Page, f: *const Frame, sy: f32, hidden: *u32) bool {
 
 fn begin(f: *Frame, url: []const u8, req: Page.Load, srcdoc: ?[]const u8) void {
     const o = f.owner;
+    // The page embedding it says where frames may come from (about:blank and
+    // srcdoc inherit it instead, and are no request of their own).
+    if (srcdoc == null and !std.mem.eql(u8, url, "about:blank") and !o.csp.allowsUrl(.frame, o.url(), url)) return;
     const child = Page.create(o.gpa, hostOf(f)) catch return;
     child.frame = f;
     child.dark = o.dark;
     child.engine.scripting = f.sandbox.scripts;
     child.no_scripts = !f.sandbox.scripts;
+    // A frame with no document of its own (srcdoc, about:blank) is under the
+    // policy of the page that made it, as its own document is.
+    if (srcdoc != null or std.mem.eql(u8, url, "about:blank")) child.csp.addAll(child.arena(), o.csp) catch {};
     f.page = child;
     f.loading = true;
     f.load_told = false;

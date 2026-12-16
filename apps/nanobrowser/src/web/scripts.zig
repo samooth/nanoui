@@ -146,6 +146,7 @@ fn newEntry(w: *World, n: *Node, is_module: bool, mode: Mode) Error!*Entry {
 /// Asks for what the script needs. Inline classic ones are ready now.
 fn load(w: *World, e: *Entry) Error!void {
     const p = w.page;
+    const nonce = e.node.attr("nonce");
     if (e.node.attr("src")) |src| {
         e.has_src = true;
         const url = loader.linkFrom(p, src) orelse {
@@ -157,11 +158,21 @@ fn load(w: *World, e: *Entry) Error!void {
             e.state = .failed;
             return;
         }
+        // Its nonce, else where it comes from: the page's policy has the last word.
+        const allowed = if (nonce) |n| p.csp.allowsNonce(n) else p.csp.allowsUrl(.script, p.url(), url);
+        if (!allowed) {
+            e.state = .failed;
+            return;
+        }
         if (e.is_module) return modules.loadRoot(w, e, url, null);
         return fetchScript(w, e, url);
     }
     e.name = p.url();
     const text = try e.node.textContent(p.arena());
+    if (!p.csp.allowsInline(.script, text, nonce)) {
+        e.state = .failed;
+        return;
+    }
     if (e.is_module) return modules.loadRoot(w, e, p.url(), text);
     e.source = try w.gpa.dupe(u8, text);
     e.state = .ready;

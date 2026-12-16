@@ -63,6 +63,16 @@ fn inlineAttr(vm: *Vm, _: Value, args: []const Value) Error!Value {
     return Value.null;
 }
 
+/// Whether an `on…` handler's text may compile: the policy's script-src-attr.
+/// Compiling it is the browser's own `new Function`, so that one goes too.
+fn allowsInlineAttr(vm: *Vm, _: Value, args: []const Value) Error!Value {
+    const src = try bind.str(vm, args, 0);
+    const w = bind.world(vm);
+    if (!w.page.csp.allowsInline(.script_attr, src, null)) return Value.fromBool(false);
+    vm.inline_eval_ok = true;
+    return Value.fromBool(true);
+}
+
 /// The next object on an event's way up from a node.
 fn eventParent(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const n = bind.asNode(bind.arg(args, 0)) orelse return Value.null;
@@ -409,6 +419,7 @@ const table = [_]bind.Method{
     .{ .name = "popPath", .arity = 0, .f = popPath },
     .{ .name = "materializePath", .arity = 1, .f = materializePath },
     .{ .name = "inlineAttr", .arity = 2, .f = inlineAttr },
+    .{ .name = "allowsInlineAttr", .arity = 1, .f = allowsInlineAttr },
     .{ .name = "eventParent", .arity = 1, .f = eventParent },
     .{ .name = "eventPath", .arity = 2, .f = eventPath },
     .{ .name = "isNode", .arity = 1, .f = isNode },

@@ -210,6 +210,8 @@ function report(e) { $.reportError(e); }
 // no `with` here, so the names it uses that the element, its form or the document
 // have are passed in as parameters: reads work, assigning to a bare one doesn't.
 function compileInline(t, type, src) {
+  // A handler the page's policy forbids never compiles.
+  if (!$.allowsInlineAttr(src)) return null;
   const names = [], values = [];
   const scopes = [t];
   if (t.form) scopes.push(t.form);

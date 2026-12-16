@@ -74,6 +74,10 @@ const Server = struct {
             try send(w, "200 OK", "text/plain", "", if (lower) "had it" else "without");
         } else if (has(first, " /redirect")) {
             try w.print("HTTP/1.1 302 Found\r\nLocation: /json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", .{});
+        } else if (has(first, " /csp-none")) {
+            try send(w, "200 OK", "text/html", "Content-Security-Policy: script-src 'none'\r\n", "<!doctype html><title>csp</title><script>document.title='ran'</script>");
+        } else if (has(first, " /csp-nonce")) {
+            try send(w, "200 OK", "text/html", "Content-Security-Policy: script-src 'nonce-abc'\r\n", "<!doctype html><title>csp</title><script nonce=abc>document.title='ran'</script><script>document.title='no'</script>");
         } else if (has(first, " /slow.js")) {
             s.io.sleep(.fromMilliseconds(40), .awake) catch {};
             try send(w, "200 OK", "text/javascript", "", "log.push('slow');");
@@ -236,4 +240,29 @@ test "external scripts in order, fetch, XHR, cookies over loopback" {
     _ = try r.eval("fetch('/slow.js'); 0");
     try r.html("<!doctype html><body>moved on");
     r.spin(0.08);
+}
+
+test "a response's CSP header holds back its scripts" {
+    const gpa = testing.allocator;
+    var threaded: Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const any = try Io.net.IpAddress.parse("127.0.0.1", 0);
+    var s: Server = .{ .server = try any.listen(io, .{ .reuse_address = true }), .io = io };
+    s.port = s.server.socket.address.getPort();
+    defer s.server.deinit(io);
+    const thread = try std.Thread.spawn(.{}, Server.run, .{&s});
+    defer thread.join();
+    defer s.stop();
+
+    var r: Run = undefined;
+    try r.start();
+    defer r.stop();
+    var buf: [64]u8 = undefined;
+    // Its script would set the title: the policy says no.
+    r.open(try std.fmt.bufPrint(&buf, "http://127.0.0.1:{d}/csp-none", .{s.port}));
+    try testing.expectEqualStrings("csp", r.page().title());
+    // A nonce is what the policy names: that script runs, the other doesn't.
+    r.open(try std.fmt.bufPrint(&buf, "http://127.0.0.1:{d}/csp-nonce", .{s.port}));
+    try testing.expectEqualStrings("ran", r.page().title());
 }

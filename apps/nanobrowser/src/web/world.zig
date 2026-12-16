@@ -196,6 +196,8 @@ pub const World = struct {
         const vm = try js.Vm.create(gpa);
         errdefer vm.deinit();
         w.* = .{ .page = p, .gpa = gpa, .vm = vm, .started_ns = monotonic(), .query_arena = std.heap.ArenaAllocator.init(gpa) };
+        // A page whose CSP forbids eval gets no eval, in the engine itself.
+        vm.eval_allowed = p.csp.allowsEval();
         vm.setRootsHook(w, markRoots);
         vm.setRejectionHook(w, rejected);
         vm.setDynamicImportHook(w, modules.dynamicImport);

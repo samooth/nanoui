@@ -348,6 +348,7 @@ fn ask(p: *Page, f: *Face) void {
     while (f.next_source < f.sources.len) {
         const src = f.sources[f.next_source];
         f.next_source += 1;
+        if (!p.csp.allowsUrl(.font, p.url(), src.url)) continue;
         if (src.local.len > 0) {
             const c = p.host.uiContext(p.host.ctx) orelse continue;
             if (!c.text.hasLocalFont(src.local)) continue;

@@ -50,6 +50,8 @@ fn entryLess(_: void, a: Entry, b: Entry) bool {
 /// because it must outlast style generations.
 fn inlineDecls(n: *dom.Node) Allocator.Error!?*const Declarations {
     const text = n.attr("style") orelse return null;
+    // Inline style is what a policy can forbid: it then reads as absent.
+    if (n.doc.csp) |csp| if (!csp.allowsInline(.style_attr, text, n.attr("nonce"))) return null;
     if (n.inline_decls != null and n.inline_src.ptr == text.ptr and n.inline_src.len == text.len) {
         return @ptrCast(@alignCast(n.inline_decls.?));
     }

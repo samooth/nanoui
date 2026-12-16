@@ -278,6 +278,11 @@ pub const Vm = struct {
     kw_atoms: [37]?*JSString = @splat(null),
 
     // Execution state.
+    /// Whether `eval` and `new Function` may run: a page's CSP can forbid them.
+    eval_allowed: bool = true,
+    /// One `new Function` is the browser compiling an inline handler, which a
+    /// CSP judges as inline script, not as eval: the next call is let through.
+    inline_eval_ok: bool = false,
     stack: []Value = &.{},
     stack_end: usize = 0,
     sp: [*]Value = undefined,

@@ -98,6 +98,8 @@ fn write(w: *World, n: *Node, list: []const Decl) Error!void {
 
 /// Sets (or, for "", removes) one property. `name` is dashed.
 fn setValue(w: *World, n: *Node, name: []const u8, value: []const u8, important: bool) Error!void {
+    // A property set from script is inline style: the page's policy may forbid it.
+    if (!w.page.csp.allowsInline(.style_attr, value, n.attr("nonce"))) return;
     const cur = n.attr("style") orelse "";
     const trimmed = std.mem.trim(u8, value, " \t\r\n\x0c");
     if (!important and cur.len == 0) {
@@ -302,6 +304,7 @@ fn setCssText(vm: *Vm, this: Value, args: []const Value) Error!Value {
     const n = try thisStyle(vm, this);
     const text = try bind.strNullEmpty(vm, args, 0);
     const w = bind.world(vm);
+    if (text.len > 0 and !w.page.csp.allowsInline(.style_attr, text, n.attr("nonce"))) return Value.undefined;
     if (text.len == 0) try mutate.removeAttr(w, n, "style") else try mutate.setAttr(w, n, "style", text);
     return Value.undefined;
 }

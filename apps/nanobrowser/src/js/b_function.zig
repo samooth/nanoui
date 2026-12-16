@@ -150,6 +150,9 @@ fn fnProtoCall(_: *Vm, _: Value, _: []const Value) Error!Value {
 
 /// Builds and compiles source of the form new Function gets.
 fn dynamicFunction(vm: *Vm, prefix: []const u8, args: []const Value) Error!Value {
+    const handler = vm.inline_eval_ok;
+    vm.inline_eval_ok = false;
+    if (!vm.eval_allowed and !handler) return vm.throwError(.EvalError, "Refused to evaluate a string as JavaScript: the page's Content-Security-Policy forbids it");
     var b = str.Builder.init(vm);
     defer b.deinit();
     try b.byte('(');
@@ -185,6 +188,7 @@ fn asyncGeneratorFunctionCtor(vm: *Vm, _: Value, args: []const Value) Error!Valu
 fn globalEval(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const x = u.arg(args, 0);
     if (!x.isString()) return x;
+    if (!vm.eval_allowed) return vm.throwError(.EvalError, "Refused to evaluate a string as JavaScript: the page's Content-Security-Policy forbids it");
     const f = try api.compileScript(vm, try x.asString().flat(vm), "<eval>", .eval);
     return calls.call(vm, f.value(), vm.global_obj.value(), &.{});
 }

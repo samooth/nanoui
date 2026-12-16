@@ -76,10 +76,13 @@ fn workerNew(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const o = bind.world(vm).page;
     if (o.workers.items.len >= max_workers) return bind.throwDom(vm, "NotSupportedError", "Too many workers on this page.");
     const url = try bind.str(vm, args, 0);
+    if (!o.csp.allowsUrl(.worker, o.url(), url)) return bind.throwDom(vm, "SecurityError", "Refused to start the worker: the page's Content-Security-Policy forbids it");
     const gpa = o.gpa;
     const x = try gpa.create(Worker);
     errdefer gpa.destroy(x);
     const child = Page.create(gpa, .{ .ctx = x, .navigate = noNavigate, .redraw = noRedraw, .loaded = noLoaded, .uiContext = noUi, .viewport = noViewport, .urlChanged = noUrl, .history = noHistory, .retire = retire }) catch return error.OutOfMemory;
+    // A worker is under the policy of the page that started it, whatever it runs.
+    child.csp.addAll(child.arena(), o.csp) catch {};
     x.* = .{ .id = next_id, .owner = o, .page = child };
     next_id += 1;
     child.worker = x;

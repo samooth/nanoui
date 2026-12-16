@@ -152,6 +152,8 @@ fn request(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const method = try a.dupe(u8, try bind.str(vm, args, 0));
     const url = try a.dupe(u8, try bind.str(vm, args, 1));
     if (!allowed(p.url(), url)) return refuse(w, bind.arg(args, 4));
+    // The page's policy has its own say about where it may connect.
+    if (!p.csp.allowsUrl(.connect, p.url(), url)) return refuse(w, bind.arg(args, 4));
     const cross = !sameOrigin(p.url(), url);
     var headers: std.ArrayList(http.Header) = .empty;
     if (bind.arg(args, 2).isObject()) {
