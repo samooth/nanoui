@@ -164,3 +164,19 @@ test "a script's failure doesn't stop the next, and errors reach window.onerror"
     r.spin(0.02);
     try testing.expect(r.world().consoleHas("later"));
 }
+
+test "integrity: a script whose bytes don't hash to it never runs" {
+    var r: Run = undefined;
+    try r.start();
+    defer r.stop();
+    try r.html(
+        \\<!doctype html><script src="data:text/javascript,document.title='sri'" integrity="sha256-WK/RCWMTEJkauTA9rBGE+5ii05kPVATQa91NI/t+C6I="></script>
+    );
+    try r.waitJs("document.title === 'sri'");
+    // The same script, another hash: refused.
+    try r.html(
+        \\<!doctype html><script src="data:text/javascript,document.title='no'" integrity="sha256-AAAA"></script>
+    );
+    r.settle();
+    try testing.expect(!std.mem.eql(u8, r.page().title(), "no"));
+}

@@ -39,6 +39,8 @@ pub const Slot = struct {
     top: bool = true,
     /// The shadow root of the tree it applies to; null for the document.
     scope: ?*dom.Node = null,
+    /// What its `<link>`'s `integrity` says its bytes must be, if it does.
+    integrity: []const u8 = "",
 };
 
 pub const Sheets = struct {
@@ -347,6 +349,7 @@ fn linkElement(p: *Page, n: *dom.Node, changed: *bool) void {
     const slot_gop = p.sheets.slot_of.getOrPut(p.gpa, n) catch return;
     if (!slot_gop.found_existing) slot_gop.value_ptr.* = p.sheets.add(p.gpa, true) catch return;
     p.sheets.slots.items[slot_gop.value_ptr.*].scope = scope.shadowOf(n);
+    p.sheets.slots.items[slot_gop.value_ptr.*].integrity = n.attr("integrity") orelse "";
     send(p, u, "GET", "", .{ .sheet = slot_gop.value_ptr.* });
     _ = changed;
 }
@@ -367,7 +370,10 @@ fn sheetDone(p: *Page, slot: u32, ok: bool) void {
 }
 
 fn sheetArrived(p: *Page, slot: u32, res: http.Response) void {
-    const ok = res.status >= 200 and res.status < 300;
+    // What it says it must be, it must be: a sheet whose bytes don't hash
+    // to its integrity is no sheet at all.
+    const ok = res.status >= 200 and res.status < 300 and
+        @import("integrity.zig").allows(p.sheets.slots.items[slot].integrity, res.body);
     defer sheetDone(p, slot, ok);
     if (!ok) return;
     const a = p.arena();

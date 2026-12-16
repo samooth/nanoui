@@ -59,3 +59,20 @@ test "sheets held in a frame's page are given to it when they're due" {
     r.t.frame();
     try testing.expect(!s.held);
 }
+
+test "a sheet's integrity is checked too" {
+    var r: Run = undefined;
+    try r.start();
+    defer r.stop();
+    try r.html(
+        \\<!doctype html><link rel=stylesheet href="data:text/css,p{color:#f00}" integrity="sha256-GLQdtUtqalg17YvtdkwvFwXLz3qP3KJYZoDUe6CPFKE="><p id=p>p
+    );
+    r.settle();
+    try r.expectJs("getComputedStyle(document.getElementById('p')).color", "rgb(255, 0, 0)");
+    // Another hash: the sheet is no sheet.
+    try r.html(
+        \\<!doctype html><link rel=stylesheet href="data:text/css,p{color:#f00}" integrity="sha256-AAAA"><p id=p>p
+    );
+    r.settle();
+    try r.expectJs("getComputedStyle(document.getElementById('p')).color != 'rgb(255, 0, 0)'", "true");
+}

@@ -209,7 +209,10 @@ fn answered(r: *Req, res: http.Response) void {
     const w = p.js orelse return;
     if (p.dead) return;
     net.storeCookies(res, res.url);
-    if (res.status >= 200 and res.status < 300) {
+    // What it says it must be, it must be: a script whose bytes don't hash
+    // to its integrity is no script at all.
+    const intact = if (e.node.attr("integrity")) |want| @import("../integrity.zig").allows(want, res.body) else true;
+    if (res.status >= 200 and res.status < 300 and intact) {
         e.source = w.gpa.dupe(u8, res.body) catch "";
         e.state = .ready;
     } else e.state = .failed;
