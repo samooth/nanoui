@@ -471,3 +471,26 @@ test "on a phone, Kit lists its component pages" {
     const rating = t.findText("Rating") orelse return error.NoLastRow;
     try testing.expect(rating.y >= 0 and rating.y + rating.h <= 844);
 }
+
+test "a phone page reopened opens at its top, the lists keep their place" {
+    var g: Gallery = .{};
+    defer g.deinit();
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&g, Gallery.view), .{ .width = 390, .height = 844 });
+    defer t.deinit();
+    t.settle(2);
+    try t.clickText("Controls");
+    t.settle(10);
+    try testing.expect(g.open);
+    // Scroll the page down, leave, and come back to the same page.
+    t.scroll(195, 400, -600);
+    t.settle(2);
+    const deep = t.findText("Buttons") orelse return error.NoButtons;
+    try testing.expect(deep.y < 0);
+    g.open = false;
+    t.settle(2);
+    g.open = true;
+    t.settle(10);
+    const home = t.findText("Buttons") orelse return error.NoButtonsAgain;
+    try testing.expect(home.y > 0 and home.y < 400);
+}

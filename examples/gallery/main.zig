@@ -35,6 +35,7 @@ pub const Gallery = struct {
     /// they were left.
     seen_page: usize = std.math.maxInt(usize),
     seen_compact: bool = false,
+    seen_open: bool = false,
     scroll_home: u64 = 0,
     scroll_kit: u64 = 0,
     scroll_nav: u64 = 0,
@@ -150,15 +151,16 @@ pub const Gallery = struct {
             .system => null,
         };
         g.palette.handleShortcuts(g, c);
-        // A page (or the phone/desktop layout) just changed: its body
-        // opens at the top, as a pushed page does.
+        // A page (or the phone/desktop layout) just changed, or a pushed
+        // page just opened: its body opens at the top, as a pushed page does.
         {
             const compact = phone.compact(c);
-            if (g.page != g.seen_page or compact != g.seen_compact) {
+            if (g.page != g.seen_page or compact != g.seen_compact or (g.open and !g.seen_open)) {
                 g.seen_page = g.page;
                 g.seen_compact = compact;
                 g.resetPageScrolls(c);
             }
+            g.seen_open = g.open;
         }
         if (phone.compact(c)) {
             phone.view(g, c);
