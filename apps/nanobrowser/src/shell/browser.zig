@@ -287,7 +287,7 @@ pub const Browser = struct {
             _ = c.open(.{ .width = .fill, .height = .{ .px = m.bare }, .window_drag = true }, "bare");
             c.end();
         } else {
-            top = m.strip;
+            top = strip.height();
             b.act(strip.view(c, b.tabs.items, b.current));
         }
         const h = @max(0, c.size.h - top);

@@ -54,6 +54,8 @@ pub const metrics = struct {
     pub const lights: f32 = 100;
     /// The band left when the tabs are hidden.
     pub const bare: f32 = 34;
+    /// The address pill under the tabs, where fingers tap.
+    pub const address_row: f32 = 40;
     /// Tabs are a fixed width, so the cross always lands in the same place;
     /// they give way when there are too many.
     pub const tab_width: f32 = 186;
