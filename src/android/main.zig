@@ -31,6 +31,27 @@ pub fn activityString(gpa: std.mem.Allocator, name: [*:0]const u8) !?[]u8 {
     return jni.fromString(env, gpa, result);
 }
 
+/// Whether Android has a network connected now, from its
+/// ConnectivityManager: null where it can't be asked. The app asking
+/// needs `android.permission.ACCESS_NETWORK_STATE`.
+pub fn connected() ?bool {
+    if (!activity.onAppThread()) return null;
+    const env = activity.env orelse return null;
+    const host = activity.activity orelse return null;
+    const frame = jni.Frame.push(env, 8);
+    defer frame.pop();
+    const service = jni.string(env, "connectivity") orelse return null;
+    defer jni.deleteLocal(env, service);
+    const manager = jni.call(env, host.clazz, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &.{.{ .l = service }}) orelse return null;
+    defer jni.deleteLocal(env, manager);
+    // A null info is no active network; a missing method is why it can't be known.
+    const sig = "()Landroid/net/NetworkInfo;";
+    if (!jni.hasMethod(env, manager, "getActiveNetworkInfo", sig)) return null;
+    const info = jni.call(env, manager, "getActiveNetworkInfo", sig, &.{}) orelse return false;
+    defer jni.deleteLocal(env, info);
+    return jni.call(env, info, "isConnected", "()Z", &.{});
+}
+
 comptime {
     // std's signal handlers, as bionic lays them out.
     _ = @import("sigaction.zig");
