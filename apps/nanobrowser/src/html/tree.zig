@@ -58,6 +58,8 @@ const max_depth = 512;
 const Place = struct { parent: *dom.Node, before: ?*dom.Node };
 
 pub const Builder = struct {
+    /// A `<meta>`'s Content-Security-Policy goes here, when the caller asked.
+    policy: ?*@import("../csp/policy.zig").PolicySet = null,
     doc: *dom.Document,
     arena: Allocator,
     tok: tz.Tokenizer,

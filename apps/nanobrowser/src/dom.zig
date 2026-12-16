@@ -413,6 +413,9 @@ pub const Document = struct {
     node: *Node,
     /// The URL it was loaded from.
     url: []const u8 = "about:blank",
+    /// The page's Content-Security-Policy, when it has one: what the styles
+    /// and the parser ask about inline content.
+    csp: ?*@import("csp/policy.zig").PolicySet = null,
     /// Style must be computed again; layout too, which that implies.
     style_dirty: bool = true,
     layout_dirty: bool = true,

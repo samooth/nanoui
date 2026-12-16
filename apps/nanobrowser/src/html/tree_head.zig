@@ -166,6 +166,7 @@ pub fn inHead(b: *Builder, t: *Token) Error!Act {
             .html => return body.inBody(b, t),
             .base, .basefont, .bgsound, .link, .meta => {
                 try b.insertVoid(s);
+                if (s.id == .meta) try metaPolicy(b, s);
                 return .done;
             },
             .title => {
@@ -226,6 +227,17 @@ pub fn inHead(b: *Builder, t: *Token) Error!Act {
     b.pop();
     b.mode = .after_head;
     return .again;
+}
+
+/// A `<meta http-equiv="Content-Security-Policy">` is a policy of the
+/// document, when the caller watches for one.
+fn metaPolicy(b: *Builder, s: *tz.Tag) Error!void {
+    const set = b.policy orelse return;
+    const equiv = std.mem.trim(u8, s.attr("http-equiv") orelse return, " \t\r\n\x0c");
+    if (!std.ascii.eqlIgnoreCase(equiv, "content-security-policy")) return;
+    const content = std.mem.trim(u8, s.attr("content") orelse return, " \t\r\n\x0c");
+    if (content.len == 0) return;
+    try set.add(b.doc.arena, content);
 }
 
 pub fn inHeadNoscript(b: *Builder, t: *Token) Error!Act {

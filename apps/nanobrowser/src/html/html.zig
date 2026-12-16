@@ -16,6 +16,7 @@ pub const entities = @import("entities.zig");
 pub const Options = struct {
     /// Whether scripts will run: `<noscript>`'s contents are then raw text.
     scripting: bool = true,
+
 };
 
 /// Parses `source` into `doc`, which should be empty. Sets `doc.quirks`.
@@ -27,6 +28,7 @@ pub fn parseDocument(doc: *dom.Document, source: []const u8) Allocator.Error!voi
 pub fn parseDocumentWith(doc: *dom.Document, source: []const u8, options: Options) Allocator.Error!void {
     var b = try tree.Builder.init(doc, source, doc.node);
     b.scripting = options.scripting;
+    b.policy = doc.csp;
     try b.run();
     if (doc.node.has_id) doc.id_generation +%= 1;
     if (doc.node.has_resource) doc.scan_dirty = true;

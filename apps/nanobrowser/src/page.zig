@@ -38,6 +38,9 @@ pub const Page = struct {
     doc: *dom.Document,
     engine: css.Engine,
     final_url: []u8 = &.{},
+    /// Its Content-Security-Policy: from the response's headers and its
+    /// `<meta http-equiv>`s, enforced on whatever the document asks for.
+    csp: @import("csp/policy.zig").PolicySet = .{},
     state: State = .fetching,
     dead: bool = false,
     /// Requests under way, and frames being drawn: what `dead` waits for.
@@ -181,6 +184,7 @@ pub const Page = struct {
         };
         errdefer p.doc_arena.deinit();
         p.doc = try dom.Document.create(p.doc_arena.allocator());
+        p.doc.csp = &p.csp;
         p.engine = css.Engine.init(gpa, p.doc);
         @import("webfonts.zig").begin(p);
         return p;
