@@ -64,7 +64,6 @@ pub fn view(c: *ui.Context, tabs: []const *Tab, current: usize) Action {
         .gap = m.tab_gap,
         .align_items = .center,
     }, "tabs");
-    defer c.end();
     const row = c.interact(c.stack.items[c.stack.items.len - 1], .{});
     if (row.double_clicked or (touch and row.clicked)) action = .address;
     for (tabs, 0..) |t, i| {
@@ -79,6 +78,8 @@ pub fn view(c: *ui.Context, tabs: []const *Tab, current: usize) Action {
     if (square(c, "chevron.left", 13, live == null or !live.?.canGoBack(), "Back")) action = .back;
     if (square(c, "chevron.right", 13, live == null or !live.?.canGoForward(), "Forward")) action = .forward;
     if (square(c, if (live != null and live.?.loading()) "xmark" else "arrow.clockwise", 12, live == null or live.?.isEmpty(), "Reload")) action = .reload;
+    // The row ends here: the address pill is a row of its own, under it.
+    c.end();
     if (touch) {
         if (address(c, if (live) |t| t.url() else "")) action = .address;
     }
@@ -100,6 +101,8 @@ fn address(c: *ui.Context, url: []const u8) bool {
         .height = .{ .px = 32 },
         .radius = 16,
         .background = p.ground,
+        // A field on the strip's wash, not a blank bar.
+        .border = p.hairline,
         .padding = .{ .left = 14, .right = 14 },
         .align_items = .center,
         .control = true,
@@ -107,10 +110,12 @@ fn address(c: *ui.Context, url: []const u8) bool {
     defer c.end();
     const it = c.interact(i, .{});
     if (it.clicked) c.changed = true;
+    // Empty, it says what it is for; a page's address speaks for itself.
+    const empty = url.len == 0;
     _ = c.leaf(.{ .grow = 1, .clip = true }, .{ .text = .{
-        .str = url,
+        .str = if (empty) "Search or enter address" else url,
         .style = .{ .size = 13, .truncate = .fade, .fade_width = 20 },
-        .color = p.muted,
+        .color = if (empty) p.muted.alpha(0.6) else p.muted,
     } }, null);
     return it.clicked;
 }
