@@ -83,6 +83,11 @@ test "toggle, checkbox, slider and text field" {
     try testing.expectEqualStrings("Zig 0.!1", s.name.text());
     t.key(.enter);
     try testing.expectEqual(@as(u32, 1), s.submitted);
+    // A software keyboard's Return comes as text: it submits too, and a
+    // single-line field keeps no line break.
+    t.textOps(&.{.{ .insert = "\n" }});
+    try testing.expectEqual(@as(u32, 2), s.submitted);
+    try testing.expectEqualStrings("Zig 0.!1", s.name.text());
     // A press elsewhere drops the focus: typing goes nowhere.
     t.click(400, 330);
     t.typeText("x");

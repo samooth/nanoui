@@ -233,7 +233,8 @@ pub fn textArea(c: *Context, buffer: *tf.TextBuffer, opts: AreaOptions) tf.Resul
     // Wrapped in the width it had: none yet in its first frame, so another follows.
     const w: f32 = if (it.rect) |r| @max(1, r.w - pad.horizontal()) else 1e6;
     if (it.rect == null) c.animationFrame();
-    const field: tf.Options = .{};
+    // Multiline: a line break inserted here is a line, not a Return.
+    const field: tf.Options = .{ .multiline = true };
 
     const secondary = it.right_pressed or (it.secondary_clicked and c.hot == it.id);
     if (secondary) {

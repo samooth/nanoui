@@ -196,7 +196,14 @@ pub fn apply(buffer: *TextBuffer, e: *EditState, op: ctx_mod.TextOp, opts: Optio
     switch (op) {
         .insert => |t_in| {
             var fbuf: [1024]u8 = undefined;
-            const t = if (opts.filter) |f| filtered(f, t_in, &fbuf) else t_in;
+            const given = if (opts.filter) |f| filtered(f, t_in, &fbuf) else t_in;
+            // A single-line field holds no line breaks: one is Return, which
+            // submits. (An input method's Return comes as text, not a key.)
+            const t = if (opts.multiline) given else blk: {
+                const end = std.mem.indexOfAny(u8, given, "\r\n") orelse break :blk given;
+                result.submitted = true;
+                break :blk given[0..end];
+            };
             if (t.len == 0 and t_in.len > 0 and e.marked == null) return;
             const range = e.marked orelse .{ lo, hi };
             const n = buffer.replace(range[0], range[1], t);
