@@ -182,7 +182,10 @@ pub const PolicySet = struct {
     /// Adds the policy `text` says, if it says one. `arena` holds it for as
     /// long as the document lives.
     pub fn add(s: *PolicySet, arena: Allocator, text: []const u8) Allocator.Error!void {
-        const policy = try Policy.parse(arena, text) orelse return;
+        // What it says outlives what it was said in: the text may be a
+        // response's header, freed long before the page stops asking.
+        const kept = try arena.dupe(u8, text);
+        const policy = try Policy.parse(arena, kept) orelse return;
         try s.policies.append(arena, policy);
     }
 
@@ -291,4 +294,19 @@ test "every policy is enforced: one forbidding is enough" {
     var one: PolicySet = .{};
     try one.add(arena, "script-src 'self'");
     try std.testing.expect(one.allowsUrl(.script, self, "https://app.example/a.js"));
+}
+
+test "a policy keeps what it says after the text it came from is gone" {
+    var a = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer a.deinit();
+    const arena = a.allocator();
+    // The text is a response's header: its memory is reused once answered.
+    const text = "font-src https://cdn.example.com; report-uri https://r.example/csp";
+    const buf = try arena.dupe(u8, text);
+    var set: PolicySet = .{};
+    try set.add(arena, buf);
+    @memset(buf, 'x');
+    try std.testing.expect(set.allowsUrl(.font, "https://page.example/", "https://cdn.example.com/a.woff2"));
+    try std.testing.expect(!set.allowsUrl(.font, "https://page.example/", "https://other.example/a.woff2"));
+    try std.testing.expectEqualStrings("https://r.example/csp", set.policies.items[0].report_uris[0]);
 }
