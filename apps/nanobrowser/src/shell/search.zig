@@ -40,7 +40,8 @@ pub const Engine = enum {
     fn results(e: Engine) []const u8 {
         return switch (e) {
             .google => "https://www.google.com/search?q=",
-            .duckduckgo => "https://duckduckgo.com/?q=",
+            // Its page that needs no scripts: the one this engine can draw.
+            .duckduckgo => "https://html.duckduckgo.com/html/?q=",
             .brave => "https://search.brave.com/search?q=",
         };
     }
@@ -109,12 +110,13 @@ pub fn parseSuggestions(arena: std.mem.Allocator, body: []const u8, max: usize) 
 
 const key = "search-engine";
 
-/// The engine chosen last time; Google until one is.
+/// The engine chosen last time; DuckDuckGo until one is, whose results page
+/// this engine can draw without scripts.
 pub fn load(gpa: std.mem.Allocator) Engine {
-    const name_kept = nanoui.kv.standard().get(gpa, key) catch return .google;
-    const text = name_kept orelse return .google;
+    const name_kept = nanoui.kv.standard().get(gpa, key) catch return .duckduckgo;
+    const text = name_kept orelse return .duckduckgo;
     defer gpa.free(text);
-    return std.meta.stringToEnum(Engine, text) orelse .google;
+    return std.meta.stringToEnum(Engine, text) orelse .duckduckgo;
 }
 
 pub fn save(e: Engine) void {
@@ -137,7 +139,7 @@ test "what was typed goes to an address or a search" {
     }
     const ddg = (try destination(gpa, "whatsapp", .duckduckgo, null)).?;
     defer gpa.free(ddg);
-    try std.testing.expectEqualStrings("https://duckduckgo.com/?q=whatsapp", ddg);
+    try std.testing.expectEqualStrings("https://html.duckduckgo.com/html/?q=whatsapp", ddg);
     const brave = (try destination(gpa, "whatsapp", .brave, null)).?;
     defer gpa.free(brave);
     try std.testing.expectEqualStrings("https://search.brave.com/search?q=whatsapp", brave);
