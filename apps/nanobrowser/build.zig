@@ -15,7 +15,12 @@ pub fn build(b: *std.Build) void {
     if (target.result.abi.isAndroid()) {
         const nanoui_pkg = @import("nanoui");
         const lib = nanoui_pkg.android.library(b, .{ .name = "nanobrowser", .root_module = root, .nanoui = nanoui });
-        const opts: nanoui_pkg.android.Options = .{ .name = "nanobrowser", .id = "dev.nanobrowser.app" };
+        const opts: nanoui_pkg.android.Options = .{
+            .name = "nanobrowser",
+            .id = "dev.nanobrowser.app",
+            // Is there a network, before a page is asked for.
+            .permissions = &.{ "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE" },
+        };
         const apk = nanoui_pkg.android.apk(b, lib, opts);
         b.getInstallStep().dependOn(&b.addInstallFileWithDir(apk, .prefix, "android/nanobrowser.apk").step);
         const run = nanoui_pkg.android.runOnDevice(b, apk, opts, b.dependency("nanoui", .{ .target = target, .optimize = optimize }).path("."));

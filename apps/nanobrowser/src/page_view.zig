@@ -409,7 +409,23 @@ pub fn view(p: *Page, c: *ui.Context, rect: box.Rect) void {
     if (p.dead) return;
     if (needsPrepare(p)) prepare(p, c, rect.w, rect.h);
     if (p.list == null) {
-        _ = c.leaf(.{ .absolute = true, .fixed = true, .offset = .{ .x = rect.x, .y = rect.y }, .width = .{ .px = rect.w }, .height = .{ .px = rect.h }, .background = c.theme.background }, .none, null);
+        _ = c.open(.{
+            .absolute = true,
+            .fixed = true,
+            .offset = .{ .x = rect.x, .y = rect.y },
+            .width = .{ .px = rect.w },
+            .height = .{ .px = rect.h },
+            .background = c.theme.background,
+            .align_items = .center,
+            .justify = .center,
+            .gap = 6,
+        }, null);
+        defer c.end();
+        // Something asked for, nothing to show yet: say what is waited on.
+        if (p.state == .fetching) {
+            ui.icon(c, "circle.dotted", .{ .size = 18, .color = c.theme.muted });
+            ui.textf(c, .{ .size = 13, .color = c.theme.muted, .truncate = .fade }, "Opening {s}…", .{p.hostName()});
+        }
         return;
     }
     const l = &p.list.?;

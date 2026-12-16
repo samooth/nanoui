@@ -322,7 +322,19 @@ pub const Page = struct {
             loader.readFile(p, dest);
             return;
         }
+        // A device that says it has no network has the answer already:
+        // waiting for the request's timeout would leave the window empty,
+        // as if nothing was asked.
+        if (noNetwork(dest)) {
+            p.documentArrived(0, "", dest, "", "No internet connection");
+            return;
+        }
         loader.fetchDocument(p, dest, req);
+    }
+
+    /// The host of where it went, for what it shows while loading.
+    pub fn hostName(p: *const Page) []const u8 {
+        return hostOf(p.final_url);
     }
 
     /// The document's bytes came: parse them, then ask for what they name.
@@ -351,7 +363,8 @@ pub const Page = struct {
         p.state = .parsed;
         if (status == 0) {
             p.state = .failed;
-            const shown = std.fmt.allocPrint(p.arena(), error_page, .{ escaped(p.arena(), p.final_url), escaped(p.arena(), err) }) catch "";
+            const shown_url = escaped(p.arena(), p.final_url);
+            const shown = std.fmt.allocPrint(p.arena(), error_page, .{ shown_url, escaped(p.arena(), err), shown_url }) catch "";
             html.parseDocument(p.doc, shown) catch {};
         } else {
             const source = documentSource(p, body, content_type) catch "";
@@ -380,6 +393,42 @@ pub const Page = struct {
         }
     }
 };
+
+/// Whether `dest` is somewhere only the internet reaches, on a device
+/// that says it has none now. False where that can't be asked, and for
+/// the addresses that stay on this device (localhost, a file).
+fn noNetwork(dest: []const u8) bool {
+    const connected: ?bool = if (@import("builtin").abi.isAndroid()) nanoui.android.connected() else null;
+    return offline(dest, connected);
+}
+
+/// Whether `dest` needs the internet on a device whose network is
+/// `connected`: false where that isn't known, and for the addresses that
+/// stay on this device (localhost, a file).
+fn offline(dest: []const u8, connected: ?bool) bool {
+    if (connected != false) return false;
+    const host = hostOf(dest);
+    if (host.len == 0) return false;
+    if (std.mem.eql(u8, host, "localhost") or std.mem.endsWith(u8, host, ".localhost")) return false;
+    if (std.mem.startsWith(u8, host, "127.")) return false;
+    if (std.mem.eql(u8, host, "[::1]") or std.mem.eql(u8, host, "::1")) return false;
+    return true;
+}
+
+/// The host of an absolute URL ("https://a.b:80/c" → "a.b"), "" if there's none.
+pub fn hostOf(url: []const u8) []const u8 {
+    const sep = std.mem.indexOf(u8, url, "://") orelse return "";
+    const rest = url[sep + 3 ..];
+    const end = std.mem.indexOfAny(u8, rest, "/?#") orelse rest.len;
+    var authority = rest[0..end];
+    if (std.mem.lastIndexOfScalar(u8, authority, '@')) |at| authority = authority[at + 1 ..];
+    if (authority.len > 0 and authority[0] == '[') {
+        const close = std.mem.indexOfScalar(u8, authority, ']') orelse return authority;
+        return authority[0 .. close + 1];
+    }
+    if (std.mem.lastIndexOfScalar(u8, authority, ':')) |colon| authority = authority[0..colon];
+    return authority;
+}
 
 /// What a response's bytes are as HTML: pictures and plain text get a page.
 fn documentSource(p: *Page, body: []const u8, content_type: []const u8) ![]const u8 {
@@ -420,9 +469,9 @@ fn collapse(a: Allocator, s: []const u8) ![]const u8 {
 const error_page =
     \\<!doctype html><meta charset=utf-8><title>Can't open this page</title>
     \\<style>body{{font:15px/1.5 system-ui;color:#171717;margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh}}
-    \\main{{max-width:520px;padding:24px}}h1{{font-size:20px;font-weight:600;margin:0 0 8px}}p{{color:#8c8c8c;margin:0;overflow-wrap:anywhere}}
-    \\@media (prefers-color-scheme:dark){{body{{color:#ededed;background:#1c1c1c}}p{{color:#949494}}}}</style>
-    \\<main><h1>Can't open this page</h1><p>{s}</p><p>{s}</p></main>
+    \\main{{max-width:520px;padding:24px}}h1{{font-size:20px;font-weight:600;margin:0 0 8px}}p{{color:#8c8c8c;margin:0 0 8px;overflow-wrap:anywhere}}
+    \\a{{color:#171717}}@media (prefers-color-scheme:dark){{body{{color:#ededed;background:#1c1c1c}}p{{color:#949494}}a{{color:#ededed}}}}</style>
+    \\<main><h1>Can't open this page</h1><p>{s}</p><p>{s}</p><p><a href="{s}">Try again</a></p></main>
 ;
 
 test "titles collapse, and escapes" {
@@ -430,6 +479,27 @@ test "titles collapse, and escapes" {
     defer a.deinit();
     try std.testing.expectEqualStrings("A bird", try collapse(a.allocator(), "  A \n  bird\t"));
     try std.testing.expectEqualStrings("&lt;a&amp;&quot;&gt;", escaped(a.allocator(), "<a&\">"));
+}
+
+test "a URL's host" {
+    try std.testing.expectEqualStrings("a.b", hostOf("https://a.b:80/c?d"));
+    try std.testing.expectEqualStrings("a.b", hostOf("http://user:pw@a.b/"));
+    try std.testing.expectEqualStrings("[::1]", hostOf("http://[::1]:8080/x"));
+    try std.testing.expectEqualStrings("", hostOf("about:blank"));
+    // The desktop can't be asked about its network: nothing is refused.
+    try std.testing.expect(!noNetwork("https://a.b/"));
+}
+
+test "offline only refuses the internet's addresses" {
+    try std.testing.expect(offline("https://example.com/", false));
+    try std.testing.expect(!offline("https://example.com/", true));
+    // Not known: it is tried.
+    try std.testing.expect(!offline("https://example.com/", null));
+    // The device itself, with no network at all.
+    try std.testing.expect(!offline("http://localhost:8080/", false));
+    try std.testing.expect(!offline("http://127.0.0.1:8080/", false));
+    try std.testing.expect(!offline("file:///tmp/x.html", false));
+    try std.testing.expect(!offline("about:blank", false));
 }
 
 comptime {
