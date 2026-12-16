@@ -31,6 +31,8 @@ pub const Entry = struct {
     source: []const u8 = "",
     /// What errors and `import()` call it, in the page's arena.
     name: []const u8 = "",
+    /// The HTML parser put it there, not a script.
+    parser_inserted: bool = false,
     /// A module's root once its graph has loaded.
     module: ?*js.Module = null,
     has_src: bool = false,
@@ -123,6 +125,7 @@ fn parserScript(w: *World, n: *Node, at: ?*usize) Error!void {
     const is_async = n.hasAttr("async");
     const mode: Mode = if (kind == .module) (if (is_async) .async_ else .deferred) else if (src != null and is_async) .async_ else if (src != null and n.hasAttr("defer")) .deferred else .blocking;
     const e = try newEntry(w, n, kind == .module, mode);
+    e.parser_inserted = true;
     switch (mode) {
         .blocking => if (at) |i| {
             try r.blocking.insert(w.gpa, @min(i.*, r.blocking.items.len), e);
@@ -158,8 +161,10 @@ fn load(w: *World, e: *Entry) Error!void {
             e.state = .failed;
             return;
         }
-        // Its nonce, else where it comes from: the page's policy has the last word.
-        const allowed = if (nonce) |n| p.csp.allowsNonce(n) else p.csp.allowsUrl(.script, p.url(), url);
+        // Its nonce, else where it comes from: the page's policy has the last
+        // word, and 'strict-dynamic' trusts what a trusted script made.
+        const trusted = !e.parser_inserted and e.node.script_made;
+        const allowed = p.allowsScript(url, nonce, e.parser_inserted, trusted);
         if (!allowed) {
             e.state = .failed;
             return;
@@ -169,7 +174,7 @@ fn load(w: *World, e: *Entry) Error!void {
     }
     e.name = p.url();
     const text = try e.node.textContent(p.arena());
-    if (!p.csp.allowsInline(.script, text, nonce)) {
+    if (!p.allowsInline(.script, text, nonce)) {
         e.state = .failed;
         return;
     }
@@ -182,11 +187,13 @@ const Req = struct { page: *Page, entry: *Entry };
 
 fn fetchScript(w: *World, e: *Entry, url: []const u8) Error!void {
     const p = w.page;
+    // A policy may ask for insecure requests to go out secure.
+    const dest = p.loadable(url) catch url;
     const r = try p.gpa.create(Req);
     r.* = .{ .page = p, .entry = e };
     p.pending += 1;
     var headers: [4]http.Header = undefined;
-    http.fetch(p.gpa, .{ .url = url, .headers = net.defaultHeaders(w, url, &headers), .timeout = 30 }, r, answered);
+    http.fetch(p.gpa, .{ .url = dest, .headers = net.defaultHeaders(w, dest, &headers), .timeout = 30 }, r, answered);
 }
 
 fn answered(r: *Req, res: http.Response) void {

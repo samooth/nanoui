@@ -34,6 +34,7 @@ fn createElement(vm: *Vm, this: Value, args: []const Value) Error!Value {
     const name = try bind.str(vm, args, 0);
     if (!validName(name)) return bind.throwDom(vm, "InvalidCharacterError", "The tag name provided is not a valid name.");
     const n = try d.createElement(name);
+    n.script_made = w.vm.depth > 0;
     if (custom.isCustomName(n.tag)) try custom.created(w, n);
     return bind.wrap(vm, n);
 }
@@ -53,6 +54,7 @@ fn createElementNS(vm: *Vm, this: Value, args: []const Value) Error!Value {
     const ns = nsFrom(uri);
     const local = if (std.mem.indexOfScalar(u8, name, ':')) |i| name[i + 1 ..] else name;
     const n = try d.createElementNs(local, ns);
+    n.script_made = w.vm.depth > 0;
     if (ns == .html and custom.isCustomName(n.tag)) try custom.created(w, n);
     return bind.wrap(vm, n);
 }

@@ -25,6 +25,26 @@ pub const Kind = enum {
     form,
     base,
 
+    /// The directive a violation of `k` is reported under.
+    pub fn name(k: Kind) []const u8 {
+        return switch (k) {
+            .script => "script-src",
+            .script_attr => "script-src-attr",
+            .style => "style-src",
+            .style_attr => "style-src-attr",
+            .img => "img-src",
+            .font => "font-src",
+            .connect => "connect-src",
+            .frame => "frame-src",
+            .worker => "worker-src",
+            .media => "media-src",
+            .object => "object-src",
+            .manifest => "manifest-src",
+            .form => "form-action",
+            .base => "base-uri",
+        };
+    }
+
     fn directives(k: Kind) []const Directive {
         return switch (k) {
             .script => &.{ .script_src_elem, .script_src, .default_src },
@@ -67,6 +87,7 @@ pub const Directive = enum {
     frame_ancestors,
     sandbox,
     report_uri,
+    upgrade_insecure_requests,
 
     fn of(name: []const u8) ?Directive {
         const table = std.StaticStringMap(Directive).initComptime(.{
@@ -91,6 +112,7 @@ pub const Directive = enum {
             .{ "frame-ancestors", .frame_ancestors },
             .{ "sandbox", .sandbox },
             .{ "report-uri", .report_uri },
+            .{ "upgrade-insecure-requests", .upgrade_insecure_requests },
         });
         return table.get(name);
     }
@@ -102,6 +124,8 @@ pub const Policy = struct {
     directives: []const Entry = &.{},
     upgrade_insecure: bool = false,
     block_all_mixed: bool = false,
+    /// Where violations of this policy are reported (`report-uri`).
+    report_uris: []const []const u8 = &.{},
     /// `sandbox`'s tokens, space separated; null when it isn't given.
     sandbox: ?[]const u8 = null,
 
@@ -132,12 +156,18 @@ pub const Policy = struct {
             if (seen) continue;
             switch (d) {
                 .sandbox => out.sandbox = value,
-                .report_uri => {},
+                .upgrade_insecure_requests => out.upgrade_insecure = true,
+                .report_uri => {
+                    var urls: std.ArrayList([]const u8) = .empty;
+                    var tokens = std.mem.tokenizeAny(u8, value, " \t\r\n\x0c");
+                    while (tokens.next()) |u| try urls.append(arena, u);
+                    out.report_uris = urls.items;
+                },
                 else => try entries.append(arena, .{ .name = d, .list = try source.List.parse(arena, value) }),
             }
         }
         out.directives = entries.items;
-        if (out.directives.len == 0 and out.sandbox == null) return null;
+        if (out.directives.len == 0 and out.sandbox == null and !out.upgrade_insecure and out.report_uris.len == 0) return null;
         return out;
     }
 };
@@ -154,6 +184,12 @@ pub const PolicySet = struct {
     pub fn add(s: *PolicySet, arena: Allocator, text: []const u8) Allocator.Error!void {
         const policy = try Policy.parse(arena, text) orelse return;
         try s.policies.append(arena, policy);
+    }
+
+    /// Whether some policy asks for insecure requests to be upgraded.
+    pub fn upgradesInsecure(s: PolicySet) bool {
+        for (s.policies.items) |p| if (p.upgrade_insecure) return true;
+        return false;
     }
 
     /// Appends another document's policies, for a frame that inherits them.
@@ -185,12 +221,19 @@ pub const PolicySet = struct {
         return true;
     }
 
-    /// Whether every policy knows `nonce`: a script element's nonce allows it
-    /// where it is listed (external scripts too).
-    pub fn allowsNonce(s: PolicySet, nonce: []const u8) bool {
+    /// Whether the script at `url` may load: its nonce, else the source
+    /// list. With 'strict-dynamic' (and a nonce or hash to start from) the
+    /// hosts are ignored: only a nonce, or a script a trusted script made,
+    /// gets through.
+    pub fn allowsScript(s: PolicySet, self: []const u8, url: []const u8, nonce: ?[]const u8, parser_inserted: bool, trusted: bool) bool {
         for (s.policies.items) |p| {
             const l = firstList(p, .script) orelse continue;
-            if (!l.hasNonce(nonce)) return false;
+            if (nonce) |n| if (l.hasNonce(n)) continue;
+            if (l.strict_dynamic and (l.nonces.len > 0 or l.hashes.len > 0)) {
+                if (parser_inserted or !trusted) return false;
+                continue;
+            }
+            if (!l.allowsUrl(self, url)) return false;
         }
         return true;
     }
@@ -216,6 +259,14 @@ test "a policy's directives, and the ones a browser doesn't check" {
     try std.testing.expect(p.get(.font_src) == null);
     // Not a policy: nothing it says is a directive.
     try std.testing.expect((try Policy.parse(arena, "hello there")) == null);
+    // Upgrade and report are directives of their own, not source lists.
+    const up = (try Policy.parse(arena, "upgrade-insecure-requests; report-uri https://r.example/a https://r.example/b")).?;
+    try std.testing.expect(up.upgrade_insecure);
+    try std.testing.expectEqual(@as(usize, 2), up.report_uris.len);
+    var set: PolicySet = .{};
+    try set.add(arena, "upgrade-insecure-requests");
+    try std.testing.expect(set.upgradesInsecure());
+    try std.testing.expect(!(PolicySet{}).upgradesInsecure());
     try std.testing.expect((try Policy.parse(arena, "   ")) == null);
 }
 

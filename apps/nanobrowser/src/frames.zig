@@ -375,7 +375,7 @@ fn begin(f: *Frame, url: []const u8, req: Page.Load, srcdoc: ?[]const u8) void {
     const o = f.owner;
     // The page embedding it says where frames may come from (about:blank and
     // srcdoc inherit it instead, and are no request of their own).
-    if (srcdoc == null and !std.mem.eql(u8, url, "about:blank") and !o.csp.allowsUrl(.frame, o.url(), url)) return;
+    if (srcdoc == null and !std.mem.eql(u8, url, "about:blank") and !o.allows(.frame, url)) return;
     const child = Page.create(o.gpa, hostOf(f)) catch return;
     child.frame = f;
     child.dark = o.dark;

@@ -91,6 +91,9 @@ pub const Node = struct {
     has_id: bool = false,
     has_insertion_work: bool = false,
     has_on_attr: bool = false,
+    /// Made by a running script (`document.createElement` from script), which
+    /// a policy with 'strict-dynamic' trusts.
+    script_made: bool = false,
     /// Queued in `Document.dirty_nodes` for the next `flushStyle` pass.
     style_queued: bool = false,
     has_js_listeners: bool = false,

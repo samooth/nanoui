@@ -201,6 +201,25 @@ pub const List = struct {
     }
 };
 
+/// Whether `host` is trustworthy without TLS: loopback, by name or address.
+pub fn trustworthyHost(host: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(host, "localhost") or std.ascii.endsWithIgnoreCase(host, ".localhost")) return true;
+    if (std.mem.startsWith(u8, host, "127.")) return true;
+    if (std.mem.eql(u8, host, "[::1]") or std.mem.eql(u8, host, "::1")) return true;
+    return false;
+}
+
+/// `url` with an insecure scheme made secure (http→https, ws→wss), as
+/// `upgrade-insecure-requests` asks: unchanged when it already is, when it is
+/// a trustworthy origin (loopback), or when it is no network URL at all.
+pub fn upgrade(arena: Allocator, url: []const u8) Allocator.Error![]const u8 {
+    const u = Url.parse(url);
+    if (trustworthyHost(u.host)) return url;
+    const secure: []const u8 = if (std.ascii.eqlIgnoreCase(u.scheme, "http")) "https" else if (std.ascii.eqlIgnoreCase(u.scheme, "ws")) "wss" else return url;
+    const colon = std.mem.indexOfScalar(u8, url, ':') orelse return url;
+    return std.fmt.allocPrint(arena, "{s}{s}", .{ secure, url[colon..] });
+}
+
 fn isNetworkScheme(s: []const u8) bool {
     for ([_][]const u8{ "http", "https", "ws", "wss", "ftp" }) |n| if (std.ascii.eqlIgnoreCase(s, n)) return true;
     return false;
@@ -302,6 +321,19 @@ test "a source list matches URLs as browsers do" {
     const path = try List.parse(arena, "example.com/docs/");
     try std.testing.expect(path.allowsUrl(self, "https://example.com/docs/x"));
     try std.testing.expect(!path.allowsUrl(self, "https://example.com/other"));
+}
+
+test "insecure requests upgrade, but not to loopback" {
+    var a = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer a.deinit();
+    const arena = a.allocator();
+    try std.testing.expectEqualStrings("https://example.com/a?b", try upgrade(arena, "http://example.com/a?b"));
+    try std.testing.expectEqualStrings("wss://example.com/", try upgrade(arena, "ws://example.com/"));
+    // Loopback is trustworthy already.
+    try std.testing.expectEqualStrings("http://127.0.0.1:8080/x", try upgrade(arena, "http://127.0.0.1:8080/x"));
+    try std.testing.expectEqualStrings("http://localhost/x", try upgrade(arena, "http://localhost/x"));
+    try std.testing.expectEqualStrings("https://x/", try upgrade(arena, "https://x/"));
+    try std.testing.expectEqualStrings("data:text/html,x", try upgrade(arena, "data:text/html,x"));
 }
 
 test "inline scripts: nonce and hash, and when unsafe-inline counts" {

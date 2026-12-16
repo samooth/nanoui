@@ -153,7 +153,9 @@ fn request(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const url = try a.dupe(u8, try bind.str(vm, args, 1));
     if (!allowed(p.url(), url)) return refuse(w, bind.arg(args, 4));
     // The page's policy has its own say about where it may connect.
-    if (!p.csp.allowsUrl(.connect, p.url(), url)) return refuse(w, bind.arg(args, 4));
+    if (!p.allows(.connect, url)) return refuse(w, bind.arg(args, 4));
+    // A policy may ask for insecure requests to go out secure.
+    const dest = p.loadable(url) catch url;
     const cross = !sameOrigin(p.url(), url);
     var headers: std.ArrayList(http.Header) = .empty;
     if (bind.arg(args, 2).isObject()) {
@@ -196,7 +198,7 @@ fn request(vm: *Vm, _: Value, args: []const Value) Error!Value {
     r.* = .{ .page = p, .callback = cb, .url = try p.gpa.dupe(u8, url) };
     p.pending += 1;
     w.net_pending += 1;
-    http.fetch(p.gpa, .{ .url = url, .method = method, .headers = headers.items, .body = bytes, .timeout = 60 }, r, answered);
+    http.fetch(p.gpa, .{ .url = dest, .method = method, .headers = headers.items, .body = bytes, .timeout = 60 }, r, answered);
     return Value.undefined;
 }
 

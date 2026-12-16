@@ -9,6 +9,9 @@ const css = @import("css/css.zig");
 const page_mod = @import("page.zig");
 const Page = page_mod.Page;
 const http = nanoui.http;
+const scope = @import("sheet_scope.zig");
+/// A `<link>`'s address or kind changed: look at it again.
+pub const forget = scope.forget;
 const Allocator = std.mem.Allocator;
 
 /// Pictures asked for at once: Linux and Windows give each its own thread.
@@ -146,7 +149,9 @@ fn send(p: *Page, url_in: []const u8, method: []const u8, body: []const u8, kind
     // A page from the web doesn't reach the disk: this asks for nothing, and
     // what it was for fails the usual way.
     const is_document = kind == .document;
-    const url = if (!is_document and !net.allowed(p.final_url, url_in)) "data:," else url_in;
+    const asked = if (!is_document and !net.allowed(p.final_url, url_in)) "data:," else url_in;
+    // A policy may ask for insecure requests to go out secure.
+    const url = p.loadable(asked) catch asked;
     if (@import("web/world.zig").log_to_stderr) std.debug.print("[net] {s} {s} ({s})\n", .{ method, url[0..@min(url.len, 110)], @tagName(kind) });
     const r = p.gpa.create(Req) catch return;
     r.* = .{ .page = p, .gpa = p.gpa, .kind = kind };
@@ -196,6 +201,7 @@ fn answered(r: *Req, res: http.Response) void {
             // Every header of that name is a policy of its own.
             for (res.headers) |h| {
                 if (std.ascii.eqlIgnoreCase(h.name, "content-security-policy")) p.csp.add(p.arena(), h.value) catch {};
+                if (std.ascii.eqlIgnoreCase(h.name, "content-security-policy-report-only")) p.csp_report_only.add(p.arena(), h.value) catch {};
             }
             p.documentArrived(res.status, res.body, res.url, res.header("content-type") orelse "", res.err);
         },
@@ -277,12 +283,12 @@ pub fn scan(p: *Page) void {
         }
         at = n.nextDeep(p.doc.node);
     }
-    if (dropGone(p)) changed = true;
+    if (scope.dropGone(p)) changed = true;
     if (changed) p.sheets.apply(p);
     frames.sweep(p);
     if (!p.icon_asked and p.frame == null and p.worker == null and p.state != .failed and !std.mem.startsWith(u8, p.final_url, "file:")) {
         p.icon_asked = true;
-        if (resolve(p, "/favicon.ico")) |u| if (p.csp.allowsUrl(.img, p.url(), u)) send(p, u, "GET", "", .{ .icon = u });
+        if (resolve(p, "/favicon.ico")) |u| if (p.allows(.img, u)) send(p, u, "GET", "", .{ .icon = u });
     }
     pump(p);
 }
@@ -297,7 +303,7 @@ fn styleElement(p: *Page, n: *dom.Node) bool {
     if (gop.found_existing and gop.value_ptr.* == h) return false;
     gop.value_ptr.* = h;
     // Inline style: its nonce, a hash of its text, or 'unsafe-inline'.
-    if (!p.csp.allowsInline(.style, n.textContent(p.arena()) catch "", n.attr("nonce"))) return false;
+    if (!p.allowsInline(.style, n.textContent(p.arena()) catch "", n.attr("nonce"))) return false;
     const media = n.attr("media");
     const key = std.hash.Wyhash.hash(h, media orelse "\x00");
     const known = p.sheets.parsed.get(key);
@@ -312,50 +318,10 @@ fn styleElement(p: *Page, n: *dom.Node) bool {
     if (!slot_gop.found_existing) slot_gop.value_ptr.* = p.sheets.add(p.gpa, true) catch return false;
     const slot = slot_gop.value_ptr.*;
     p.sheets.slots.items[slot].sheet = sheet;
-    p.sheets.slots.items[slot].scope = shadowOf(n);
+    p.sheets.slots.items[slot].scope = scope.shadowOf(n);
     p.sheets.slots.items[slot].imports.clearRetainingCapacity();
     askImports(p, slot, sheet);
     return true;
-}
-
-/// The shadow root of the tree the element is in.
-fn shadowOf(n: *const dom.Node) ?*dom.Node {
-    var at = n.parent;
-    while (at) |x| : (at = x.parent) if (x.is_shadow) return x;
-    return null;
-}
-
-fn connected(n: *const dom.Node) bool {
-    var at: ?*const dom.Node = n;
-    while (at) |x| : (at = x.parent) if (x.kind == .document) return true;
-    return false;
-}
-
-/// Sheets whose element left the document go with it. True when any went.
-fn dropGone(p: *Page) bool {
-    var any = false;
-    var it = p.sheets.slot_of.iterator();
-    while (it.next()) |e| {
-        if (connected(e.key_ptr.*)) continue;
-        const slot = &p.sheets.slots.items[e.value_ptr.*];
-        if (slot.sheet != null) any = true;
-        slot.sheet = null;
-        slot.imports.clearRetainingCapacity();
-        // Back in the document, it is asked for again.
-        _ = p.sheets.seen.remove(e.key_ptr.*);
-    }
-    return any;
-}
-
-/// A `<link>`'s address or kind changed: look at it again.
-pub fn forget(p: *Page, n: *dom.Node) void {
-    _ = p.sheets.seen.remove(n);
-    if (p.sheets.slot_of.get(n)) |i| {
-        p.sheets.slots.items[i].sheet = null;
-        p.sheets.slots.items[i].imports.clearRetainingCapacity();
-    }
-    p.doc.scan_dirty = true;
-    p.doc.touchStyle();
 }
 
 fn linkElement(p: *Page, n: *dom.Node, changed: *bool) void {
@@ -364,7 +330,7 @@ fn linkElement(p: *Page, n: *dom.Node, changed: *bool) void {
     if (hasWord(rel, "icon")) {
         if (p.frame == null and (!p.icon_asked or p.icon == null)) if (resolve(p, href)) |u| {
             p.icon_asked = true;
-            if (p.csp.allowsUrl(.img, p.url(), u)) send(p, u, "GET", "", .{ .icon = u });
+            if (p.allows(.img, u)) send(p, u, "GET", "", .{ .icon = u });
         };
         return;
     }
@@ -373,10 +339,10 @@ fn linkElement(p: *Page, n: *dom.Node, changed: *bool) void {
     if (gop.found_existing) return;
     gop.value_ptr.* = 0;
     const u = resolve(p, href) orelse return;
-    if (!p.csp.allowsUrl(.style, p.url(), u)) return;
+    if (!p.allows(.style, u)) return;
     const slot_gop = p.sheets.slot_of.getOrPut(p.gpa, n) catch return;
     if (!slot_gop.found_existing) slot_gop.value_ptr.* = p.sheets.add(p.gpa, true) catch return;
-    p.sheets.slots.items[slot_gop.value_ptr.*].scope = shadowOf(n);
+    p.sheets.slots.items[slot_gop.value_ptr.*].scope = scope.shadowOf(n);
     send(p, u, "GET", "", .{ .sheet = slot_gop.value_ptr.* });
     _ = changed;
 }
@@ -443,7 +409,7 @@ fn askImports(p: *Page, parent: u32, sheet: *css.Sheet) void {
         const child = p.sheets.add(p.gpa, false) catch return;
         p.sheets.slots.items[parent].imports.append(p.gpa, child) catch return;
         p.sheets.slots.items[child].media = imp.media;
-        if (!p.csp.allowsUrl(.style, p.url(), imp.url)) continue;
+        if (!p.allows(.style, imp.url)) continue;
         send(p, imp.url, "GET", "", .{ .sheet = child });
     }
 }
@@ -551,7 +517,7 @@ fn pump(p: *Page) void {
         const u = q.queue.orderedRemove(0);
         const pic = q.map.get(u) orelse continue;
         // Not a picture the page's policy allows: it fails as one that 404s.
-        if (!p.csp.allowsUrl(.img, p.url(), u)) {
+        if (!p.allows(.img, u)) {
             pic.state = .failed;
             for (pic.nodes.items) |n| web.imageDone(p, n, false);
             pic.nodes.clearRetainingCapacity();

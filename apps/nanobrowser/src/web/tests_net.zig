@@ -15,6 +15,7 @@ const Server = struct {
     port: u16 = 0,
     stopping: std.atomic.Value(bool) = .init(false),
     seen_cookie: std.atomic.Value(bool) = .init(false),
+    reported: std.atomic.Value(bool) = .init(false),
 
     fn run(s: *Server) void {
         while (!s.stopping.load(.acquire)) {
@@ -46,6 +47,7 @@ const Server = struct {
         var body: [4096]u8 = undefined;
         for (0..@min(length, body.len)) |i| body[i] = try reader.interface.takeByte();
         const sent = body[0..@min(length, body.len)];
+        if (std.mem.indexOf(u8, req, "POST /report") != null and std.mem.indexOf(u8, sent, "csp-report") != null) s.reported.store(true, .release);
         var out_buf: [8192]u8 = undefined;
         var writer = stream.writer(s.io, &out_buf);
         const w = &writer.interface;
@@ -74,6 +76,12 @@ const Server = struct {
             try send(w, "200 OK", "text/plain", "", if (lower) "had it" else "without");
         } else if (has(first, " /redirect")) {
             try w.print("HTTP/1.1 302 Found\r\nLocation: /json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", .{});
+        } else if (has(first, " /csp-report-only")) {
+            const page = "<!doctype html><title>csp</title><script>document.title='ran'</script>";
+            try w.print("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy-Report-Only: script-src 'none'; report-uri http://127.0.0.1:{d}/report\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n{s}", .{ s.port, page.len, page });
+        } else if (has(first, " /csp-report")) {
+            const page = "<!doctype html><title>csp</title><script>document.title='ran'</script>";
+            try w.print("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Security-Policy: script-src 'none'; report-uri http://127.0.0.1:{d}/report\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n{s}", .{ s.port, page.len, page });
         } else if (has(first, " /csp-none")) {
             try send(w, "200 OK", "text/html", "Content-Security-Policy: script-src 'none'\r\n", "<!doctype html><title>csp</title><script>document.title='ran'</script>");
         } else if (has(first, " /csp-nonce")) {
@@ -265,4 +273,36 @@ test "a response's CSP header holds back its scripts" {
     // A nonce is what the policy names: that script runs, the other doesn't.
     r.open(try std.fmt.bufPrint(&buf, "http://127.0.0.1:{d}/csp-nonce", .{s.port}));
     try testing.expectEqualStrings("ran", r.page().title());
+}
+
+test "a CSP violation is reported, and a report-only policy only reports" {
+    const gpa = testing.allocator;
+    var threaded: Io.Threaded = .init(gpa, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const any = try Io.net.IpAddress.parse("127.0.0.1", 0);
+    var s: Server = .{ .server = try any.listen(io, .{ .reuse_address = true }), .io = io };
+    s.port = s.server.socket.address.getPort();
+    defer s.server.deinit(io);
+    const thread = try std.Thread.spawn(.{}, Server.run, .{&s});
+    defer thread.join();
+    defer s.stop();
+
+    var r: Run = undefined;
+    try r.start();
+    defer r.stop();
+    var buf: [64]u8 = undefined;
+    r.open(try std.fmt.bufPrint(&buf, "http://127.0.0.1:{d}/csp-report", .{s.port}));
+    try testing.expectEqualStrings("csp", r.page().title());
+    var waited: u32 = 0;
+    while (!s.reported.load(.acquire) and waited < 500) : (waited += 1) r.spin(0.002);
+    try testing.expect(s.reported.load(.acquire));
+
+    // Report-only: the script runs, and the violation is still reported.
+    s.reported.store(false, .release);
+    r.open(try std.fmt.bufPrint(&buf, "http://127.0.0.1:{d}/csp-report-only", .{s.port}));
+    try testing.expectEqualStrings("ran", r.page().title());
+    waited = 0;
+    while (!s.reported.load(.acquire) and waited < 500) : (waited += 1) r.spin(0.002);
+    try testing.expect(s.reported.load(.acquire));
 }

@@ -144,7 +144,9 @@ fn request(w: *World, url: []const u8) Error!*Rec {
     r.* = .{ .page = p, .rec = rec };
     p.pending += 1;
     var headers: [4]http.Header = undefined;
-    http.fetch(p.gpa, .{ .url = url, .headers = net.defaultHeaders(w, url, &headers), .timeout = 30 }, r, answered);
+    // A policy may ask for insecure requests to go out secure.
+    const dest = p.loadable(url) catch url;
+    http.fetch(p.gpa, .{ .url = dest, .headers = net.defaultHeaders(w, dest, &headers), .timeout = 30 }, r, answered);
     return rec;
 }
 

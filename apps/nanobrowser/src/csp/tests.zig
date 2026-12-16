@@ -140,3 +140,18 @@ test "a meta policy: a srcdoc frame inherits it, and a worker does" {
     try openHtml(&r, try std.fmt.bufPrint(&buf, worker_page, .{"data:"}));
     try testing.expectEqualStrings("csp", r.page().title());
 }
+
+test "a meta policy: 'strict-dynamic' trusts what a trusted script makes" {
+    var r: Run = undefined;
+    try r.start();
+    defer r.stop();
+    // A parser-made script needs the nonce when 'strict-dynamic' is on.
+    try openHtml(&r, "<!doctype html><meta http-equiv=Content-Security-Policy content=\"script-src 'strict-dynamic' 'nonce-a'\"><title>csp</title><script src=\"data:text/javascript,document.title='parser'\"></script>");
+    try testing.expectEqualStrings("csp", r.page().title());
+    // The nonced script may make one, which is trusted in turn.
+    try openHtml(&r, "<!doctype html><meta http-equiv=Content-Security-Policy content=\"script-src 'strict-dynamic' 'nonce-a'\"><title>csp</title><script nonce=a>const s = document.createElement('script'); s.src = 'data:text/javascript,document.title=1'; document.body.appendChild(s)</script>");
+    try testing.expectEqualStrings("1", r.page().title());
+    // Without 'strict-dynamic' the made one is only as good as its URL.
+    try openHtml(&r, "<!doctype html><meta http-equiv=Content-Security-Policy content=\"script-src 'nonce-a'\"><title>csp</title><script nonce=a>const s = document.createElement('script'); s.src = 'data:text/javascript,document.title=1'; document.body.appendChild(s)</script>");
+    try testing.expectEqualStrings("csp", r.page().title());
+}

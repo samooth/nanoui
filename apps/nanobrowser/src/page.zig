@@ -16,6 +16,7 @@ const view_mod = @import("page_view.zig");
 const find_mod = @import("find.zig");
 const frames_mod = @import("frames.zig");
 const http = nanoui.http;
+const csp = @import("csp/policy.zig");
 const Allocator = std.mem.Allocator;
 
 /// Which Chrome the user agent says. Kept near the current stable: sites treat an
@@ -41,6 +42,9 @@ pub const Page = struct {
     /// Its Content-Security-Policy: from the response's headers and its
     /// `<meta http-equiv>`s, enforced on whatever the document asks for.
     csp: @import("csp/policy.zig").PolicySet = .{},
+    /// `Content-Security-Policy-Report-Only`: what would be blocked is only
+    /// reported.
+    csp_report_only: @import("csp/policy.zig").PolicySet = .{},
     state: State = .fetching,
     dead: bool = false,
     /// Requests under way, and frames being drawn: what `dead` waits for.
@@ -334,6 +338,83 @@ pub const Page = struct {
             return;
         }
         loader.fetchDocument(p, dest, req);
+    }
+
+    /// Whether the page's policy lets `url` load for `kind`: a violation of
+    /// the enforced one is reported, and a report-only one reports without
+    /// blocking.
+    pub fn allows(p: *Page, kind: csp.Kind, src: []const u8) bool {
+        const ok = p.csp.allowsUrl(kind, p.url(), src);
+        if (!ok) p.report(kind, src, true);
+        if (!p.csp_report_only.allowsUrl(kind, p.url(), src)) p.report(kind, src, false);
+        return ok;
+    }
+
+    /// As `allows`, for inline script, style or a handler of `text`.
+    pub fn allowsInline(p: *Page, kind: csp.Kind, text: []const u8, nonce: ?[]const u8) bool {
+        const ok = p.csp.allowsInline(kind, text, nonce);
+        if (!ok) p.report(kind, "inline", true);
+        if (!p.csp_report_only.allowsInline(kind, text, nonce)) p.report(kind, "inline", false);
+        return ok;
+    }
+
+    /// As `allows`, for a script URL under 'strict-dynamic'.
+    pub fn allowsScript(p: *Page, src: []const u8, nonce: ?[]const u8, parser_inserted: bool, trusted: bool) bool {
+        const ok = p.csp.allowsScript(p.url(), src, nonce, parser_inserted, trusted);
+        if (!ok) p.report(.script, src, true);
+        if (!p.csp_report_only.allowsScript(p.url(), src, nonce, parser_inserted, trusted)) p.report(.script, src, false);
+        return ok;
+    }
+
+    const Report = struct {
+        @"csp-report": struct {
+            @"document-uri": []const u8,
+            @"effective-directive": []const u8,
+            @"blocked-uri": []const u8,
+            disposition: []const u8,
+        },
+    };
+
+    const Post = struct { gpa: Allocator, body: []u8 };
+
+    fn posted(p: *Post, _: nanoui.http.Response) void {
+        p.gpa.free(p.body);
+        p.gpa.destroy(p);
+    }
+
+    /// Tells each `report-uri` of the policy that `url` was blocked (`enforced`)
+    /// or would have been. The post is the page's own, and its answer is not
+    /// waited for.
+    fn report(p: *Page, kind: csp.Kind, blocked: []const u8, enforced: bool) void {
+        const set = if (enforced) p.csp else p.csp_report_only;
+        for (set.policies.items) |policy| for (policy.report_uris) |uri| {
+            if (!std.ascii.startsWithIgnoreCase(uri, "http://") and !std.ascii.startsWithIgnoreCase(uri, "https://")) continue;
+            const body = std.json.Stringify.valueAlloc(p.gpa, Report{ .@"csp-report" = .{
+                .@"document-uri" = p.url(),
+                .@"effective-directive" = kind.name(),
+                .@"blocked-uri" = blocked,
+                .disposition = if (enforced) "enforce" else "report",
+            } }, .{}) catch return;
+            const req = p.gpa.create(Post) catch {
+                p.gpa.free(body);
+                return;
+            };
+            req.* = .{ .gpa = p.gpa, .body = body };
+            nanoui.http.fetch(p.gpa, .{
+                .url = uri,
+                .method = "POST",
+                .body = body,
+                .headers = &.{.{ .name = "Content-Type", .value = "application/csp-report" }},
+                .timeout = 10,
+            }, req, posted);
+        };
+    }
+
+    /// `url` as this page's policy would load it: an insecure one is
+    /// upgraded when a policy asks for it. In the page's arena.
+    pub fn loadable(p: *Page, dest: []const u8) Allocator.Error![]const u8 {
+        if (!p.csp.upgradesInsecure()) return dest;
+        return @import("csp/source.zig").upgrade(p.arena(), dest);
     }
 
     /// The host of where it went, for what it shows while loading.

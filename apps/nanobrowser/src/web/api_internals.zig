@@ -68,7 +68,7 @@ fn inlineAttr(vm: *Vm, _: Value, args: []const Value) Error!Value {
 fn allowsInlineAttr(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const src = try bind.str(vm, args, 0);
     const w = bind.world(vm);
-    if (!w.page.csp.allowsInline(.script_attr, src, null)) return Value.fromBool(false);
+    if (!w.page.allowsInline(.script_attr, src, null)) return Value.fromBool(false);
     vm.inline_eval_ok = true;
     return Value.fromBool(true);
 }

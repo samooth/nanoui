@@ -76,7 +76,7 @@ fn workerNew(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const o = bind.world(vm).page;
     if (o.workers.items.len >= max_workers) return bind.throwDom(vm, "NotSupportedError", "Too many workers on this page.");
     const url = try bind.str(vm, args, 0);
-    if (!o.csp.allowsUrl(.worker, o.url(), url)) return bind.throwDom(vm, "SecurityError", "Refused to start the worker: the page's Content-Security-Policy forbids it");
+    if (!o.allows(.worker, url)) return bind.throwDom(vm, "SecurityError", "Refused to start the worker: the page's Content-Security-Policy forbids it");
     const gpa = o.gpa;
     const x = try gpa.create(Worker);
     errdefer gpa.destroy(x);
