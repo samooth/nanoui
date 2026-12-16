@@ -173,6 +173,11 @@ fn request(vm: *Vm, _: Value, args: []const Value) Error!Value {
     if (!hasHeader(headers.items, "Accept")) try headers.append(a, .{ .name = "Accept", .value = "*/*" });
     if (!hasHeader(headers.items, "Accept-Language")) try headers.append(a, .{ .name = "Accept-Language", .value = "en-US,en;q=0.9" });
     if (try referrer(a, addressOf(p), url)) |r| try headers.append(a, .{ .name = "Referer", .value = r });
+    // Who asks: what CORS answers are about, and what a server checks itself.
+    if (cross) {
+        const here = originOf(p.url());
+        try headers.append(a, .{ .name = "Origin", .value = if (here.len > 0) here else "null" });
+    }
     if (cross and !std.ascii.startsWithIgnoreCase(url, "data:")) {
         const here = originOf(p.url());
         try headers.append(a, .{ .name = "Origin", .value = if (here.len > 0) here else "null" });

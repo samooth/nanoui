@@ -99,6 +99,10 @@ const Server = struct {
             try send(w, "200 OK", "text/javascript", "", "export const dep = 'dep';");
         } else if (has(first, " /cors-any")) {
             try send(w, "200 OK", "text/plain", "Access-Control-Allow-Origin: *\r\n", "open to all");
+        } else if (has(first, " /cors-origin")) {
+            // Says who asked, as the browser told it.
+            const origin = headerOf(req, "origin") orelse "none";
+            try send(w, "200 OK", "text/plain", "Access-Control-Allow-Origin: *\r\n", origin);
         } else if (has(first, " /setcookie")) {
             try send(w, "200 OK", "text/plain", "Set-Cookie: fromjar=1; Path=/\r\n", "ok");
         } else if (has(first, " /page")) {
@@ -122,6 +126,17 @@ const Server = struct {
         c.close(s.io);
     }
 };
+
+/// A request header's value, as the server read it.
+fn headerOf(req: []const u8, name: []const u8) ?[]const u8 {
+    var lines = std.mem.splitSequence(u8, req, "\r\n");
+    _ = lines.next();
+    while (lines.next()) |l| {
+        const colon = std.mem.indexOfScalar(u8, l, ':') orelse continue;
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, l[0..colon], " "), name)) return std.mem.trim(u8, l[colon + 1 ..], " ");
+    }
+    return null;
+}
 
 test "external scripts in order, fetch, XHR, cookies over loopback" {
     cookies.clear();
@@ -219,15 +234,18 @@ test "external scripts in order, fetch, XHR, cookies over loopback" {
     });
 
     // Another origin's answers: only what its headers let through.
-    var cross_buf: [256]u8 = undefined;
+    var cross_buf: [512]u8 = undefined;
     _ = try r.eval(try std.fmt.bufPrint(&cross_buf,
         \\var cross = {{}};
         \\fetch('http://localhost:{d}/json').then(() => {{ cross.a = 'read' }}, e => {{ cross.a = e.name }});
         \\fetch('http://localhost:{d}/cors-any').then(r => r.text()).then(t => {{ cross.b = t }}, e => {{ cross.b = e.name }});
+        \\fetch('http://localhost:{d}/cors-origin').then(r => r.text()).then(t => {{ cross.c = t }}, e => {{ cross.c = e.name }});
         \\0
-    , .{ s.port, s.port }));
-    try r.waitJs("cross.a && cross.b");
+    , .{ s.port, s.port, s.port }));
+    try r.waitJs("cross.a && cross.b && cross.c");
     try r.expectJs("cross.a + ',' + cross.b", "TypeError,open to all");
+    var origin_buf: [64]u8 = undefined;
+    try r.expectJs("cross.c", try std.fmt.bufPrint(&origin_buf, "http://127.0.0.1:{d}", .{s.port}));
     _ = try r.eval("var noFile = 0; fetch('file:///etc/hosts').catch(e => { noFile = e.name }); 0");
     try r.waitJs("noFile");
     try r.expectJs("noFile", "TypeError");
