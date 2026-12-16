@@ -12,6 +12,18 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{.{ .name = "nanoui", .module = nanoui }},
     });
+    if (target.result.abi.isAndroid()) {
+        const nanoui_pkg = @import("nanoui");
+        const lib = nanoui_pkg.android.library(b, .{ .name = "nanobrowser", .root_module = root, .nanoui = nanoui });
+        const opts: nanoui_pkg.android.Options = .{ .name = "nanobrowser", .id = "dev.nanobrowser.app" };
+        const apk = nanoui_pkg.android.apk(b, lib, opts);
+        b.getInstallStep().dependOn(&b.addInstallFileWithDir(apk, .prefix, "android/nanobrowser.apk").step);
+        const run = nanoui_pkg.android.runOnDevice(b, apk, opts, b.dependency("nanoui", .{ .target = target, .optimize = optimize }).path("."));
+        run.addPassthruArgs();
+        b.step("run-android", "Run nanobrowser on the Android device adb sees").dependOn(&run.step);
+        return;
+    }
+
     const exe = b.addExecutable(.{ .name = "nanobrowser", .root_module = root });
     exe.use_llvm = true;
     // nanoui links WebKit for pages, which this app doesn't show: it draws
