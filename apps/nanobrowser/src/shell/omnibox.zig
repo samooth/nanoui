@@ -23,6 +23,8 @@ pub const Omnibox = struct {
     refused: bool = false,
     /// It should take the keys in its next frame.
     wants_focus: bool = false,
+    /// The engines' list under the field is open.
+    engines_open: bool = false,
 
     pub const Result = union(enum) { none, go: []const u8, search: []const u8, engine: search.Engine, dismiss, typed };
 
@@ -30,6 +32,7 @@ pub const Omnibox = struct {
         o.field.set(text);
         o.picked = null;
         o.refused = false;
+        o.engines_open = false;
         o.wants_focus = true;
     }
 
@@ -78,6 +81,7 @@ pub const Omnibox = struct {
             .border = if (o.refused) ui.Color.hex(0xff3b30).alpha(0.35) else p.hairline,
             .shadow = .{ .color = .{ .a = 0.06 }, .blur = 24, .y = 8 },
             .direction = .row,
+            .gap = 6,
             .align_items = .center,
         }, "field");
         _ = box;
@@ -92,11 +96,12 @@ pub const Omnibox = struct {
             .color = p.ink,
             .placeholder_color = p.muted,
         });
-        if (engines(c, engine)) |e| out = .{ .engine = e };
+        engineButton(c, engine, &o.engines_open);
         c.end();
         if (r.changed) {
             o.refused = false;
             o.picked = null;
+            o.engines_open = false;
             out = .typed;
         }
         if (r.submitted) out = if (o.picked) |i| (if (i < offers.len) chosen(offers[i]) else Result{ .go = o.field.text() }) else .{ .go = o.field.text() };
@@ -105,24 +110,102 @@ pub const Omnibox = struct {
             if (c.shortcut(.{ .key = ui.Shortcut.down })) o.step(1, offers.len);
             if (c.shortcut(.{ .key = ui.Shortcut.up })) o.step(-1, offers.len);
         }
-        if (offers.len > 0) out = o.list(c, (w - field_w) / 2, top + height + 8, field_w, offers, out);
+        // The engines take the room the offers would: one list at a time.
+        if (o.engines_open) {
+            out = o.engineList(c, (w - field_w) / 2, top + height + 8, field_w, engine, out);
+        } else if (offers.len > 0) out = o.list(c, (w - field_w) / 2, top + height + 8, field_w, offers, out);
         return out;
     }
 
-    /// The engines, the one in use marked. Which was clicked, if one was.
-    fn engines(c: *ui.Context, in_use: search.Engine) ?search.Engine {
+    /// The engine in use, as its mark: a button that opens the list of them.
+    fn engineButton(c: *ui.Context, e: search.Engine, open: *bool) void {
         const p = theme.of(c);
-        var clicked: ?search.Engine = null;
-        for ([_]search.Engine{ .google, .duckduckgo }) |e| {
+        ui.key(c, "engine");
+        // Room for a thumb around the mark itself.
+        const side: f32 = 34;
+        const i = c.open(.{
+            .width = .{ .px = side },
+            .height = .{ .px = side },
+            .radius = side / 2,
+            .align_items = .center,
+            .justify = .center,
+            .control = true,
+            .background = if (open.*) p.wash else null,
+        }, null);
+        const it = c.interact(i, .{});
+        const hover = c.animate(it.id, 0, if (it.hovered) 1 else 0, 18);
+        if (!open.*) c.node(i).style.background = p.wash.alpha(0.6).mix(p.hover, hover);
+        ui.tooltip(c, i, e.name(), .{});
+        if (it.clicked) open.* = !open.*;
+        badge(c, e, true, 20);
+        c.end();
+    }
+
+    /// The engines to pick from, each a whole row to touch. The one in use
+    /// is where it is, marked; picking another is the result.
+    fn engineList(o: *Omnibox, c: *ui.Context, x: f32, y: f32, w: f32, in_use: search.Engine, in: Result) Result {
+        const p = theme.of(c);
+        var out = in;
+        _ = c.open(.{
+            .absolute = true,
+            .offset = .{ .x = x, .y = y },
+            .width = .{ .px = w },
+            .padding = .all(6),
+            .radius = m.field_radius,
+            .background = p.ground,
+            .border = p.hairline,
+            .shadow = .{ .color = .{ .a = 0.06 }, .blur = 24, .y = 8 },
+        }, "engines");
+        defer c.end();
+        for (search.Engine.all) |e| {
             ui.key(c, e.name());
             const on = e == in_use;
-            const it = ui.pressable(c, .{ .padding = .xy(8, 3), .radius = 7, .control = true, .background = if (on) p.wash else null }, p.hover);
-            // The one in use too: either way the keys go back to the field.
-            if (it.clicked) clicked = e;
-            _ = c.leaf(.{}, .{ .text = .{ .str = e.name(), .style = .{ .size = 11.5 }, .color = if (on) p.ink else p.muted } }, null);
-            c.end();
+            // A row tall enough for a thumb, who ever reads it.
+            const it = ui.pressable(c, .{
+                .direction = .row,
+                .width = .fill,
+                .height = .{ .px = 44 },
+                .padding = .xy(10, 0),
+                .gap = 12,
+                .radius = 9,
+                .align_items = .center,
+                .control = true,
+                .background = if (on) p.wash else null,
+            }, p.hover);
+            defer c.end();
+            if (it.clicked) {
+                o.engines_open = false;
+                out = .{ .engine = e };
+            }
+            badge(c, e, true, 22);
+            _ = c.leaf(.{ .grow = 1 }, .{ .text = .{ .str = e.name(), .style = .{ .size = 14 }, .color = p.ink } }, null);
+            if (on) ui.icon(c, "checkmark", .{ .size = 12, .color = p.muted });
         }
-        return clicked;
+        return out;
+    }
+
+    /// A round mark with the engine's letter on its color: its logo, as much
+    /// as one can be drawn without bringing the brand's artwork.
+    fn badge(c: *ui.Context, e: search.Engine, filled: bool, side: f32) void {
+        const brand = switch (e) {
+            .google => ui.Color.hex(0x4285f4),
+            .duckduckgo => ui.Color.hex(0xde5833),
+            .brave => ui.Color.hex(0xfb542b),
+        };
+        _ = c.open(.{
+            .width = .{ .px = side },
+            .height = .{ .px = side },
+            .radius = side / 2,
+            .align_items = .center,
+            .justify = .center,
+            .background = if (filled) brand else brand.alpha(0.14),
+        }, null);
+        defer c.end();
+        _ = c.leaf(.{}, .{ .text = .{
+            .str = e.initial(),
+            .style = .{ .size = side * 0.5, .weight = .bold },
+            .color = if (filled) ui.Color.white else brand,
+        } }, null);
     }
 
     fn step(o: *Omnibox, by: i32, n: usize) void {

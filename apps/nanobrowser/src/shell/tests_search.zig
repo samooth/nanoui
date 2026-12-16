@@ -74,10 +74,23 @@ test "either engine can be picked in the field, and it says so" {
     defer r.stop();
     r.t.frame();
     try testing.expect(r.t.hasText("Search Google or enter an address"));
+    // The engine in use is a mark, opening the list of them.
+    try r.t.clickText("G");
+    r.t.frame();
     try r.t.clickText("DuckDuckGo");
     r.t.frame();
     try testing.expectEqual(.duckduckgo, r.b.engine);
     try testing.expect(r.t.hasText("Search DuckDuckGo or enter an address"));
+    // The list closed on the pick, and the mark is the engine now in use.
+    try testing.expect(!r.t.hasText("Brave"));
+    try r.t.clickText("D");
+    r.t.frame();
+    try r.t.clickText("Brave");
+    r.t.frame();
+    try testing.expectEqual(.brave, r.b.engine);
+    try testing.expect(r.t.hasText("Search Brave or enter an address"));
+    try r.t.clickText("B");
+    r.t.frame();
     try r.t.clickText("Google");
     r.t.frame();
     try testing.expectEqual(.google, r.b.engine);

@@ -74,7 +74,7 @@ pub const Suggest = struct {
     }
 
     fn ask(s: *Suggest) void {
-        const url = search.suggestUrl(s.gpa, s.engine, std.mem.trim(u8, s.text.items, " \t\r\n")) catch return;
+        const url = (search.suggestUrl(s.gpa, s.engine, std.mem.trim(u8, s.text.items, " \t\r\n")) catch return) orelse return;
         defer s.gpa.free(url);
         const r = s.gpa.create(Request) catch return;
         r.* = .{ .s = s, .asked = s.asked };

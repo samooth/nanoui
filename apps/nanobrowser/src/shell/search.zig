@@ -7,11 +7,25 @@ const address = @import("address.zig");
 pub const Engine = enum {
     google,
     duckduckgo,
+    brave,
+
+    /// Every engine the field offers, in the order it shows them.
+    pub const all = [_]Engine{ .google, .duckduckgo, .brave };
 
     pub fn name(e: Engine) []const u8 {
         return switch (e) {
             .google => "Google",
             .duckduckgo => "DuckDuckGo",
+            .brave => "Brave",
+        };
+    }
+
+    /// The letter of its mark, the button in the field.
+    pub fn initial(e: Engine) []const u8 {
+        return switch (e) {
+            .google => "G",
+            .duckduckgo => "D",
+            .brave => "B",
         };
     }
 
@@ -19,6 +33,7 @@ pub const Engine = enum {
         return switch (e) {
             .google => "Search Google or enter an address",
             .duckduckgo => "Search DuckDuckGo or enter an address",
+            .brave => "Search Brave or enter an address",
         };
     }
 
@@ -26,13 +41,17 @@ pub const Engine = enum {
         return switch (e) {
             .google => "https://www.google.com/search?q=",
             .duckduckgo => "https://duckduckgo.com/?q=",
+            .brave => "https://search.brave.com/search?q=",
         };
     }
 
-    fn suggestions(e: Engine) []const u8 {
+    /// Where its suggestions come from: null where it has no endpoint this
+    /// browser knows (Brave asks for a key).
+    fn suggestions(e: Engine) ?[]const u8 {
         return switch (e) {
             .google => "https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&q=",
             .duckduckgo => "https://duckduckgo.com/ac/?type=list&q=",
+            .brave => null,
         };
     }
 };
@@ -59,8 +78,10 @@ pub fn resultsUrl(gpa: std.mem.Allocator, e: Engine, query: []const u8, base: ?[
     return withQuery(gpa, base orelse e.results(), std.mem.trim(u8, query, " \t\r\n"));
 }
 
-pub fn suggestUrl(gpa: std.mem.Allocator, e: Engine, query: []const u8) ![]u8 {
-    return withQuery(gpa, e.suggestions(), query);
+/// Where its suggestions are asked for: null for an engine with none.
+pub fn suggestUrl(gpa: std.mem.Allocator, e: Engine, query: []const u8) !?[]u8 {
+    const base = e.suggestions() orelse return null;
+    return try withQuery(gpa, base, query);
 }
 
 /// Where what was typed goes: the address it is, else a search for it. Null when
@@ -117,6 +138,9 @@ test "what was typed goes to an address or a search" {
     const ddg = (try destination(gpa, "whatsapp", .duckduckgo, null)).?;
     defer gpa.free(ddg);
     try std.testing.expectEqualStrings("https://duckduckgo.com/?q=whatsapp", ddg);
+    const brave = (try destination(gpa, "whatsapp", .brave, null)).?;
+    defer gpa.free(brave);
+    try std.testing.expectEqualStrings("https://search.brave.com/search?q=whatsapp", brave);
     try std.testing.expect((try destination(gpa, "   ", .google, null)) == null);
 }
 

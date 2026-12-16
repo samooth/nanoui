@@ -20,7 +20,7 @@ NANOBROWSER_LOG=1 zig-out/bin/...  # the page's console on stderr
 
 | Key | |
 |---|---|
-| ⌘L | Go somewhere: an address goes there, anything else is searched for with the engine picked in the field (Google or DuckDuckGo) |
+| ⌘L | Go somewhere: an address goes there, anything else is searched for with the engine picked in the field (Google, DuckDuckGo or Brave) |
 | ⌘K | Find a tab |
 | ⌘S | Hide the tabs |
 | ⌘D | Two pages side by side; ⇧⌘D duplicates the tab |
