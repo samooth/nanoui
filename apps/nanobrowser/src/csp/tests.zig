@@ -155,3 +155,25 @@ test "a meta policy: 'strict-dynamic' trusts what a trusted script makes" {
     try openHtml(&r, "<!doctype html><meta http-equiv=Content-Security-Policy content=\"script-src 'nonce-a'\"><title>csp</title><script nonce=a>const s = document.createElement('script'); s.src = 'data:text/javascript,document.title=1'; document.body.appendChild(s)</script>");
     try testing.expectEqualStrings("csp", r.page().title());
 }
+
+test "a meta policy: base-uri and form-action" {
+    var r: Run = undefined;
+    try r.start();
+    defer r.stop();
+    var buf: [1024]u8 = undefined;
+    // A <base> the policy forbids is ignored, and document.baseURI says so.
+    const base_page = "<!doctype html><meta http-equiv=Content-Security-Policy content=\"base-uri {s}; script-src 'unsafe-inline'\"><title>csp</title><base href=\"https://example.com/x/\"><script>document.title = document.baseURI.startsWith('data:') ? 'ignored' : document.baseURI</script>";
+    try openHtml(&r, try std.fmt.bufPrint(&buf, base_page, .{"'none'"}));
+    try testing.expectEqualStrings("ignored", r.page().title());
+    try openHtml(&r, try std.fmt.bufPrint(&buf, base_page, .{"https://example.com"}));
+    try testing.expectEqualStrings("https://example.com/x/", r.page().title());
+
+    // A form goes where form-action allows, and nowhere else.
+    const form_page = "<!doctype html><meta http-equiv=Content-Security-Policy content=\"form-action {s}; script-src 'unsafe-inline'\"><title>csp</title><form id=f action=\"data:text/html,<title>went</title>\"></form><script>document.getElementById('f').submit()</script>";
+    try openHtml(&r, try std.fmt.bufPrint(&buf, form_page, .{"'none'"}));
+    r.spin(0.05);
+    try testing.expectEqualStrings("csp", r.page().title());
+    try openHtml(&r, try std.fmt.bufPrint(&buf, form_page, .{"data:"}));
+    r.spin(0.05);
+    try testing.expectEqualStrings("went", r.page().title());
+}

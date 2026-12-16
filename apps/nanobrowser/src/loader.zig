@@ -243,7 +243,11 @@ fn baseOf(p: *Page) []const u8 {
     const head = p.doc.head() orelse return own;
     var c = head.first_child;
     while (c) |k| : (c = k.next) if (k.isTag("base")) if (k.attr("href")) |h| {
-        return http.resolve(p.arena(), own, h) catch own;
+        const base = http.resolve(p.arena(), own, h) catch own;
+        // base-uri says which <base> the document may have: one it forbids
+        // is no base, and the document's own address is what's left.
+        if (!p.csp.allowsUrl(.base, own, base)) return own;
+        return base;
     };
     return own;
 }

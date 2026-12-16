@@ -330,6 +330,8 @@ pub fn sendForm(p: *Page, form: *dom.Node, submitter: ?*dom.Node) void {
     const body = encode(a, form, submitter) catch return;
     const action = form.attr("action") orelse "";
     const to = loader.linkFrom(p, if (action.len > 0) action else p.url()) orelse return;
+    // form-action says where a form may go; nowhere else does it.
+    if (!p.allows(.form, to)) return;
     const method = form.attr("method") orelse "get";
     const blank = if (form.attr("target")) |t| std.mem.eql(u8, t, "_blank") else false;
     if (std.ascii.eqlIgnoreCase(method, "post")) {
