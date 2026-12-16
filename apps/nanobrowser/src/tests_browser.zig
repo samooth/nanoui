@@ -73,6 +73,27 @@ test "a page draws, and a link goes on and comes back" {
     try testing.expect(r.t.hasText("Second page"));
 }
 
+test "the system's Back goes to the page before, or the start page" {
+    var r: Run = undefined;
+    try r.start();
+    defer r.stop();
+    r.open(first);
+    try testing.expect(r.t.hasText("First page"));
+    // Nothing before the first page: Back empties the tab, as a new one is.
+    r.b.tabs.items[0].backOrStart();
+    r.settle();
+    try testing.expect(r.b.tabs.items[0].isEmpty());
+    try testing.expect(!r.t.hasText("First page"));
+    // With a page before, it goes back to it.
+    r.open(first);
+    try r.t.clickText("Go on");
+    r.settle();
+    try testing.expect(r.t.hasText("Second page"));
+    r.b.tabs.items[0].backOrStart();
+    r.settle();
+    try testing.expect(r.t.hasText("First page"));
+}
+
 test "tabs open, switch, close and come back" {
     var r: Run = undefined;
     try r.start();

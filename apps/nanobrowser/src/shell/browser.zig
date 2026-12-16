@@ -268,7 +268,15 @@ pub const Browser = struct {
             if (b.finder.showing) b.finder.showing = false else if (b.address_open) b.address_open = false else if (b.find_open) {
                 b.find_open = false;
                 if (t) |x| if (x.page) |p| p.findStop();
-            } else if (t) |x| if (x.page) |p| p.stop();
+            } else if (t) |x| {
+                if (x.loading()) {
+                    x.page.?.stop();
+                } else if (@import("builtin").abi.isAndroid()) {
+                    // The system's Back, which the app offers as Escape
+                    // first: out of the page it is on.
+                    x.backOrStart();
+                }
+            }
         }
     }
 

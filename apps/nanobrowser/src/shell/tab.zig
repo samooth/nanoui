@@ -98,6 +98,22 @@ pub const Tab = struct {
         t.show(.{});
     }
 
+    /// The system's Back: the page before, or the start page when there is
+    /// none (the first page it opened, such as one that failed).
+    pub fn backOrStart(t: *Tab) void {
+        if (t.canGoBack()) return t.back();
+        if (!t.isEmpty()) t.clear();
+    }
+
+    /// Empties it: what a new tab shows.
+    pub fn clear(t: *Tab) void {
+        if (t.page) |p| p.destroy();
+        t.page = null;
+        for (t.history.items) |e| t.gpa.free(e.url);
+        t.history.clearRetainingCapacity();
+        t.at = 0;
+    }
+
     pub fn forward(t: *Tab) void {
         if (!t.canGoForward()) return;
         t.keepScroll();
