@@ -7,6 +7,7 @@ const nanoui = @import("nanoui");
 const js = @import("../js/js.zig");
 const http = nanoui.http;
 const bind = @import("bind.zig");
+const cors = @import("cors.zig");
 const cookies = @import("cookies.zig");
 const conv = @import("../js/conv.zig");
 const typed = @import("../js/b_typed.zig");
@@ -92,7 +93,7 @@ pub fn addressOf(p: *const Page) []const u8 {
     return at.url();
 }
 
-const Req = struct { page: *Page, callback: Value, url: []u8 };
+const Req = struct { page: *Page, callback: Value, url: []u8, credentials: bool = false, hold: ?*Held = null };
 
 /// `scheme://host:port` of a URL; "" for one with no origin (`data:`, `file:`).
 pub fn originOf(url: []const u8) []const u8 {
@@ -114,17 +115,13 @@ pub fn allowed(page_url: []const u8, url: []const u8) bool {
     return std.ascii.startsWithIgnoreCase(url, "file:") and std.ascii.startsWithIgnoreCase(page_url, "file:");
 }
 
-/// Whether a cross-origin answer may be read: what CORS asks of its headers. The
-/// request itself has been sent, as no preflight is made.
-fn readable(p: *Page, asked: []const u8, res: http.Response) bool {
+/// Whether a cross-origin answer may be read: what CORS asks of its headers.
+fn readable(p: *Page, asked: []const u8, res: http.Response, credentials: bool) bool {
     const from = if (res.url.len > 0) res.url else asked;
     if (std.ascii.startsWithIgnoreCase(from, "data:")) return true;
     if (sameOrigin(p.url(), from)) return true;
-    const allow = res.header("access-control-allow-origin") orelse return false;
     const here = originOf(p.url());
-    const trimmed = std.mem.trim(u8, allow, " \t");
-    if (std.mem.eql(u8, trimmed, "*")) return true;
-    return std.ascii.eqlIgnoreCase(trimmed, if (here.len > 0) here else "null");
+    return cors.readable(if (here.len > 0) here else "null", res, credentials);
 }
 
 /// A request the page may not make fails the way a refused one does, a task later.
@@ -169,15 +166,14 @@ fn request(vm: *Vm, _: Value, args: []const Value) Error!Value {
             });
         }
     }
+    // What the page itself asked for: the auto ones after them are no reason
+    // to preflight.
+    const author_count = headers.items.len;
     if (!hasHeader(headers.items, "User-Agent")) try headers.append(a, .{ .name = "User-Agent", .value = page_mod.user_agent });
     if (!hasHeader(headers.items, "Accept")) try headers.append(a, .{ .name = "Accept", .value = "*/*" });
     if (!hasHeader(headers.items, "Accept-Language")) try headers.append(a, .{ .name = "Accept-Language", .value = "en-US,en;q=0.9" });
     if (try referrer(a, addressOf(p), url)) |r| try headers.append(a, .{ .name = "Referer", .value = r });
     // Who asks: what CORS answers are about, and what a server checks itself.
-    if (cross) {
-        const here = originOf(p.url());
-        try headers.append(a, .{ .name = "Origin", .value = if (here.len > 0) here else "null" });
-    }
     if (cross and !std.ascii.startsWithIgnoreCase(url, "data:")) {
         const here = originOf(p.url());
         try headers.append(a, .{ .name = "Origin", .value = if (here.len > 0) here else "null" });
@@ -198,13 +194,138 @@ fn request(vm: *Vm, _: Value, args: []const Value) Error!Value {
     }
     if (world_mod.log_to_stderr) std.debug.print("[net] {s} {s} ({s})\n", .{ method, url[0..@min(url.len, 110)], if (p.worker != null) "worker" else "page" });
     const cb = bind.arg(args, 4);
+    const here = originOf(p.url());
+    // A cross-origin request that isn't simple is asked about first.
+    if (cross and !cors.simple(method, headers.items[0..author_count])) {
+        const asked = try cors.requestHeaders(a, headers.items[0..author_count]);
+        return preflight(w, p, dest, url, if (here.len > 0) here else "null", method, asked, headers.items, bytes, cb, credentials);
+    }
     try vm.protect(cb);
     const r = try p.gpa.create(Req);
-    r.* = .{ .page = p, .callback = cb, .url = try p.gpa.dupe(u8, url) };
+    r.* = .{ .page = p, .callback = cb, .url = try p.gpa.dupe(u8, url), .credentials = credentials };
     p.pending += 1;
     w.net_pending += 1;
     http.fetch(p.gpa, .{ .url = dest, .method = method, .headers = headers.items, .body = bytes, .timeout = 60 }, r, answered);
     return Value.undefined;
+}
+
+/// What a preflight asks about, kept until its answer: the request after it.
+const Held = struct {
+    method: []u8,
+    headers: []http.Header,
+    body: []u8,
+    dest: []u8,
+    /// The non-safelisted header names asked about, comma separated.
+    asked: []const u8,
+    credentials: bool,
+
+    fn deinit(h: *Held, gpa: std.mem.Allocator) void {
+        gpa.free(h.method);
+        for (h.headers) |x| {
+            gpa.free(x.name);
+            gpa.free(x.value);
+        }
+        gpa.free(h.headers);
+        gpa.free(h.body);
+        gpa.free(h.dest);
+        gpa.free(h.asked);
+        gpa.destroy(h);
+    }
+};
+
+const PreReq = struct { page: *Page, callback: Value, url: []u8, held: *Held };
+
+/// Asks the server about a request that isn't simple, then sends it if the
+/// answer allows it; if not, it fails as a CORS refusal does.
+fn preflight(w: *World, p: *Page, dest: []const u8, url: []const u8, origin: []const u8, method: []const u8, asked: []const u8, headers: []const http.Header, body: []const u8, cb: Value, credentials: bool) Error!Value {
+    const gpa = p.gpa;
+    const held = try gpa.create(Held);
+    held.* = .{ .method = &.{}, .headers = &.{}, .body = &.{}, .dest = &.{}, .asked = &.{}, .credentials = credentials };
+    errdefer held.deinit(gpa);
+    held.method = try gpa.dupe(u8, method);
+    held.dest = try gpa.dupe(u8, dest);
+    held.body = try gpa.dupe(u8, body);
+    held.asked = try gpa.dupe(u8, asked);
+    held.headers = try gpa.alloc(http.Header, headers.len);
+    for (held.headers, headers) |*to, from| {
+        to.* = .{ .name = &.{}, .value = &.{} };
+        to.name = try gpa.dupe(u8, from.name);
+        to.value = try gpa.dupe(u8, from.value);
+    }
+    try w.vm.protect(cb);
+    const r = try gpa.create(PreReq);
+    r.* = .{ .page = p, .callback = cb, .url = try gpa.dupe(u8, url), .held = held };
+    var ask: [3]http.Header = undefined;
+    ask[0] = .{ .name = "Origin", .value = origin };
+    ask[1] = .{ .name = "Access-Control-Request-Method", .value = held.method };
+    var n: usize = 2;
+    if (held.asked.len > 0) {
+        ask[2] = .{ .name = "Access-Control-Request-Headers", .value = held.asked };
+        n = 3;
+    }
+    p.pending += 1;
+    w.net_pending += 1;
+    http.fetch(gpa, .{ .url = dest, .method = "OPTIONS", .headers = ask[0..n], .timeout = 60 }, r, preflightAnswered);
+    return Value.undefined;
+}
+
+fn preflightAnswered(r: *PreReq, res: http.Response) void {
+    const p = r.page;
+    const gpa = p.gpa;
+    const cb = r.callback;
+    const asked = r.url;
+    const held = r.held;
+    gpa.destroy(r);
+    p.pending -= 1;
+    p.busy += 1;
+    defer {
+        p.busy -= 1;
+        p.maybeFree();
+    }
+    const w = p.js orelse {
+        gpa.free(asked);
+        held.deinit(gpa);
+        return;
+    };
+    w.net_pending -|= 1;
+    if (p.dead or w.stopped) {
+        w.vm.unprotect(cb);
+        gpa.free(asked);
+        held.deinit(gpa);
+        return;
+    }
+    const here = originOf(p.url());
+    const origin = if (here.len > 0) here else "null";
+    if (cors.preflightAllows(origin, res, held.method, held.asked, held.credentials)) {
+        // The request itself, the callback still its own (and protected).
+        const req = gpa.create(Req) catch {
+            w.vm.unprotect(cb);
+            gpa.free(asked);
+            held.deinit(gpa);
+            return;
+        };
+        req.* = .{ .page = p, .callback = cb, .url = asked, .credentials = held.credentials, .hold = held };
+        p.pending += 1;
+        w.net_pending += 1;
+        http.fetch(gpa, .{ .url = held.dest, .method = held.method, .headers = held.headers, .body = held.body, .timeout = 60 }, req, answered);
+        return;
+    }
+    w.vm.unprotect(cb);
+    var buf: [320]u8 = undefined;
+    w.logLine(2, std.fmt.bufPrint(&buf, "Blocked by CORS: {s}", .{asked[0..@min(asked.len, 280)]}) catch "Blocked by CORS");
+    gpa.free(asked);
+    held.deinit(gpa);
+    w.enter();
+    defer {
+        w.leave();
+        p.finishLoadCheck();
+    }
+    const blocked = http.Response{ .status = 0, .body = "", .err = "blocked by CORS" };
+    const out = answer(w.vm, blocked, cb) catch |e| {
+        w.report(e);
+        return;
+    };
+    _ = w.callReported(cb, Value.undefined, &out);
 }
 
 fn answered(r: *Req, res: http.Response) void {
@@ -212,11 +333,14 @@ fn answered(r: *Req, res: http.Response) void {
     const gpa = p.gpa;
     const cb = r.callback;
     const asked = r.url;
+    const credentials = r.credentials;
+    const hold = r.hold;
     gpa.destroy(r);
     p.pending -= 1;
     p.busy += 1;
     defer {
         gpa.free(asked);
+        if (hold) |h| h.deinit(gpa);
         p.busy -= 1;
         p.maybeFree();
     }
@@ -226,7 +350,7 @@ fn answered(r: *Req, res: http.Response) void {
     if (p.dead or w.stopped) return;
     storeCookies(res, res.url);
     if (world_mod.log_to_stderr) std.debug.print("[net] {d} {s} {s}\n", .{ res.status, asked[0..@min(asked.len, 90)], res.err });
-    if (res.status != 0 and !readable(p, asked, res)) {
+    if (res.status != 0 and !readable(p, asked, res, credentials)) {
         var buf: [320]u8 = undefined;
         w.logLine(2, std.fmt.bufPrint(&buf, "Blocked by CORS: {s}", .{asked[0..@min(asked.len, 280)]}) catch "Blocked by CORS");
         w.enter();

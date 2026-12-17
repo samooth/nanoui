@@ -36,7 +36,8 @@ typing, and update. It is not a browser to trust with a bank account.
 
 - **Not safe for hostile sites yet.** Nothing is sandboxed: a page's scripts, parsers and
   decoders share one process with everything else, in a language without memory safety.
-  CORS is only checked when a response is read (no preflights); CSP is enforced for what
+  CORS answers are checked when read, and a cross-origin request that isn't simple is
+  asked about first (a preflight); CSP is enforced for what
   the browser loads (scripts, styles, pictures, fonts, connections, frames, workers,
   `<base>` and form targets), violations are reported where a policy says to, and
   `'strict-dynamic'` trusts what a trusted script makes; subresource integrity is checked

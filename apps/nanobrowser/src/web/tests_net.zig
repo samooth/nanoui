@@ -15,6 +15,7 @@ const Server = struct {
     port: u16 = 0,
     stopping: std.atomic.Value(bool) = .init(false),
     seen_cookie: std.atomic.Value(bool) = .init(false),
+    preflights: std.atomic.Value(u32) = .init(0),
     reported: std.atomic.Value(bool) = .init(false),
 
     fn run(s: *Server) void {
@@ -97,6 +98,15 @@ const Server = struct {
             try send(w, "200 OK", "text/javascript", "", "import {dep} from './dep.js'; export const v = 'mod+' + dep; window.fromMod = v;");
         } else if (has(first, " /dep.js")) {
             try send(w, "200 OK", "text/javascript", "", "export const dep = 'dep';");
+        } else if (has(first, "OPTIONS /preflight-no")) {
+            try send(w, "204 No Content", "", "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET\r\n", "");
+        } else if (has(first, "PUT /preflight-no")) {
+            try send(w, "200 OK", "text/plain", "Access-Control-Allow-Origin: *\r\n", "should not");
+        } else if (has(first, "OPTIONS /preflight")) {
+            _ = s.preflights.fetchAdd(1, .monotonic);
+            try send(w, "204 No Content", "", "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: PUT\r\nAccess-Control-Allow-Headers: x-mine\r\n", "");
+        } else if (has(first, "PUT /preflight")) {
+            try send(w, "200 OK", "text/plain", "Access-Control-Allow-Origin: *\r\n", "put through");
         } else if (has(first, " /cors-any")) {
             try send(w, "200 OK", "text/plain", "Access-Control-Allow-Origin: *\r\n", "open to all");
         } else if (has(first, " /cors-origin")) {
@@ -234,16 +244,21 @@ test "external scripts in order, fetch, XHR, cookies over loopback" {
     });
 
     // Another origin's answers: only what its headers let through.
-    var cross_buf: [512]u8 = undefined;
+    var cross_buf: [1024]u8 = undefined;
     _ = try r.eval(try std.fmt.bufPrint(&cross_buf,
         \\var cross = {{}};
         \\fetch('http://localhost:{d}/json').then(() => {{ cross.a = 'read' }}, e => {{ cross.a = e.name }});
         \\fetch('http://localhost:{d}/cors-any').then(r => r.text()).then(t => {{ cross.b = t }}, e => {{ cross.b = e.name }});
         \\fetch('http://localhost:{d}/cors-origin').then(r => r.text()).then(t => {{ cross.c = t }}, e => {{ cross.c = e.name }});
+        \\fetch('http://localhost:{d}/preflight', {{method: 'PUT', headers: {{'x-mine': 'yes'}}, body: 'x'}}).then(r => r.text()).then(t => {{ cross.d = t }}, e => {{ cross.d = e.name }});
+        \\fetch('http://localhost:{d}/preflight-no', {{method: 'PUT', headers: {{'x-mine': 'yes'}}}}).then(r => r.text()).then(t => {{ cross.e = t }}, e => {{ cross.e = e.name }});
         \\0
-    , .{ s.port, s.port, s.port }));
-    try r.waitJs("cross.a && cross.b && cross.c");
+    , .{ s.port, s.port, s.port, s.port, s.port }));
+    try r.waitJs("cross.a && cross.b && cross.c && cross.d && cross.e");
     try r.expectJs("cross.a + ',' + cross.b", "TypeError,open to all");
+    // A request that isn't simple is asked about first; a denied answer fails it.
+    try r.expectJs("cross.d + ',' + cross.e", "put through,TypeError");
+    try testing.expectEqual(@as(u32, 1), s.preflights.load(.acquire));
     var origin_buf: [64]u8 = undefined;
     try r.expectJs("cross.c", try std.fmt.bufPrint(&origin_buf, "http://127.0.0.1:{d}", .{s.port}));
     _ = try r.eval("var noFile = 0; fetch('file:///etc/hosts').catch(e => { noFile = e.name }); 0");
