@@ -30,6 +30,10 @@ pub const Browser = struct {
     split: ?*Tab = null,
     /// The address field raised over the page.
     address_open: bool = false,
+    /// The hamburger's menu, under the strip.
+    menu_open: bool = false,
+    /// The tabs row's hit id last frame: where the strip really ends.
+    strip_row: ?u64 = null,
     box: omnibox.Omnibox = .{},
     engine: search.Engine = .google,
     /// Null where nothing should reach an engine as it's typed: in tests.
@@ -296,8 +300,18 @@ pub const Browser = struct {
             c.end();
         } else {
             top = strip.height();
-            b.act(strip.view(c, b.tabs.items, b.current));
+            var row_id: ?u64 = null;
+            const action = strip.view(c, b.tabs.items, b.current, b.menu_open, &row_id);
+            b.strip_row = row_id;
+            b.act(c, action);
         }
+        // The page is fixed to the viewport, which may include a system bar the
+        // window itself sits below (Android's status bar): it starts where the
+        // strip really ends, not where its height says.
+        if (b.strip_row) |id| for (c.hits.items) |hit| if (hit.id == id) {
+            top = hit.rect.y + strip.height();
+            break;
+        };
         const h = @max(0, c.size.h - top);
         const w = c.size.w;
         if (b.split) |other| {
@@ -307,6 +321,7 @@ pub const Browser = struct {
             _ = c.leaf(.{ .absolute = true, .fixed = true, .offset = .{ .x = half - 0.5, .y = top }, .width = .{ .px = 1 }, .height = .{ .px = h }, .background = p.hairline }, .none, "divider");
         } else if (b.live()) |t| b.pageIn(c, t, 0, top, w, h, false);
         if (b.find_open) b.findBar(c, top);
+        if (b.menu_open) b.menuView(c, top);
         if (b.finder.showing) b.switcherView(c, top, h);
         if (b.address_open) if (b.live()) |t| {
             var buf: [max_offers]omnibox.Offer = undefined;
@@ -377,19 +392,104 @@ pub const Browser = struct {
         return buf[0..n];
     }
 
-    fn act(b: *Browser, a: strip.Action) void {
+    fn act(b: *Browser, c: *ui.Context, a: strip.Action) void {
         const t = b.live();
         switch (a) {
             .none => {},
             .select => |i| b.current = i,
             .close => |i| b.closeTab(i),
             .new_tab => b.newTab(null) catch {},
+            .menu => {
+                b.menu_open = !b.menu_open;
+                c.changed = true;
+            },
             .back => if (t) |x| x.back(),
             .forward => if (t) |x| x.forward(),
             .reload => if (t) |x| {
                 if (x.loading()) x.page.?.stop() else x.reload();
             },
             .address => b.openAddress(),
+        }
+    }
+
+    const Menu = enum { new_tab, close_tab, reload, find, tabs, address };
+
+    const menu_rows = [_]struct { label: []const u8, action: Menu }{
+        .{ .label = "New Tab", .action = .new_tab },
+        .{ .label = "Close Tab", .action = .close_tab },
+        .{ .label = "Reload", .action = .reload },
+        .{ .label = "Find in Page", .action = .find },
+        .{ .label = "Tabs", .action = .tabs },
+        .{ .label = "Address", .action = .address },
+    };
+
+    fn runMenu(b: *Browser, what: Menu) void {
+        const t = b.live();
+        switch (what) {
+            .new_tab => b.newTab(null) catch {},
+            .close_tab => if (t != null) b.closeTab(b.current),
+            .reload => if (t) |x| {
+                if (x.loading()) x.page.?.stop() else x.reload();
+            },
+            .find => {
+                b.find_open = true;
+                b.find_wants_focus = true;
+            },
+            .tabs => b.finder.showing = !b.finder.showing,
+            .address => b.openAddress(),
+        }
+    }
+
+    /// The hamburger's menu: a panel under the strip, and a tap elsewhere
+    /// to put it away.
+    fn menuView(b: *Browser, c: *ui.Context, top: f32) void {
+        const p = theme.of(c);
+        const scrim = c.open(.{
+            .absolute = true,
+            .fixed = true,
+            .offset = .{ .x = 0, .y = top },
+            .width = .{ .px = c.size.w },
+            .height = .{ .px = @max(0, c.size.h - top) },
+            .layer = 2,
+        }, "menu scrim");
+        const hit = c.interact(scrim, .{});
+        c.end();
+        if (hit.clicked) {
+            b.menu_open = false;
+            c.changed = true;
+        }
+        const w: f32 = @min(250, c.size.w - 24);
+        _ = c.open(.{
+            .absolute = true,
+            .offset = .{ .x = c.size.w - w - 12, .y = top + 6 },
+            .width = .{ .px = w },
+            .padding = .all(6),
+            .radius = 12,
+            .background = p.ground,
+            .border = p.hairline,
+            .shadow = .{ .color = .{ .a = 0.08 }, .blur = 18, .y = 6 },
+            .layer = 3,
+        }, "menu");
+        defer c.end();
+        for (menu_rows) |row| {
+            ui.key(c, row.label);
+            // A row tall enough for a thumb.
+            const it = ui.pressable(c, .{
+                .direction = .row,
+                .width = .fill,
+                .height = .{ .px = 44 },
+                .padding = .xy(12, 0),
+                .radius = 9,
+                .align_items = .center,
+                .control = true,
+            }, p.hover);
+            defer c.end();
+            _ = c.leaf(.{ .grow = 1 }, .{ .text = .{ .str = row.label, .style = .{ .size = 14 }, .color = p.ink } }, null);
+            if (it.clicked) {
+                b.menu_open = false;
+                b.runMenu(row.action);
+                c.changed = true;
+            }
         }
     }
 

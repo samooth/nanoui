@@ -25,6 +25,8 @@ pub const Action = union(enum) {
     back,
     forward,
     reload,
+    /// The hamburger: what this app can do to the tab.
+    menu,
     /// A double click on the tab's title or on the row: the address field.
     address,
 };
@@ -42,7 +44,7 @@ pub fn height() f32 {
 }
 
 /// Draws the strip across the window's width.
-pub fn view(c: *ui.Context, tabs: []const *Tab, current: usize) Action {
+pub fn view(c: *ui.Context, tabs: []const *Tab, current: usize, menu_open: bool, row_id: *?u64) Action {
     const p = theme.of(c);
     var action: Action = .none;
     const room = c.size.w - left - plus - helm - 24;
@@ -65,6 +67,7 @@ pub fn view(c: *ui.Context, tabs: []const *Tab, current: usize) Action {
         .align_items = .center,
     }, "tabs");
     const row = c.interact(c.stack.items[c.stack.items.len - 1], .{});
+    row_id.* = row.id;
     if (row.double_clicked or (touch and row.clicked)) action = .address;
     for (tabs, 0..) |t, i| {
         c.next_key_int = @intFromPtr(t);
@@ -81,43 +84,57 @@ pub fn view(c: *ui.Context, tabs: []const *Tab, current: usize) Action {
     // The row ends here: the address pill is a row of its own, under it.
     c.end();
     if (touch) {
-        if (address(c, if (live) |t| t.url() else "")) action = .address;
+        if (address(c, if (live) |t| t.url() else "", menu_open)) |a| action = a;
     }
     return action;
 }
 
-/// The address pill: what the page is, and a tap to go somewhere else.
-fn address(c: *ui.Context, url: []const u8) bool {
+/// The address pill (what the page is, and a tap to go somewhere else) and
+/// the hamburger at its right.
+fn address(c: *ui.Context, url: []const u8, menu_open: bool) ?Action {
+    var out: ?Action = null;
     const p = theme.of(c);
     _ = c.open(.{
+        .direction = .row,
         .width = .fill,
         .height = .{ .px = m.address_row },
-        .padding = .{ .left = 10, .right = 12, .bottom = 8 },
+        .padding = .{ .left = 10, .right = 8, .bottom = 8 },
+        .gap = 6,
         .align_items = .center,
     }, "address row");
     defer c.end();
     const i = c.open(.{
-        .width = .fill,
+        .grow = 1,
         .height = .{ .px = 32 },
         .radius = 16,
         .background = p.ground,
-        // A field on the strip's wash, not a blank bar.
-        .border = p.hairline,
-        .padding = .{ .left = 14, .right = 14 },
+        // A field on the strip's wash: its edge is what says it is one.
+        .border = p.faint,
+        .padding = .{ .left = 12, .right = 14 },
+        .gap = 8,
         .align_items = .center,
         .control = true,
     }, "address");
-    defer c.end();
     const it = c.interact(i, .{});
-    if (it.clicked) c.changed = true;
+    if (it.clicked) {
+        c.changed = true;
+        out = .address;
+    }
+    ui.icon(c, "magnifyingglass", .{ .size = 12, .frame = 14, .color = p.muted });
     // Empty, it says what it is for; a page's address speaks for itself.
     const empty = url.len == 0;
     _ = c.leaf(.{ .grow = 1, .clip = true }, .{ .text = .{
         .str = if (empty) "Search or enter address" else url,
         .style = .{ .size = 13, .truncate = .fade, .fade_width = 20 },
-        .color = if (empty) p.muted.alpha(0.6) else p.muted,
+        .color = if (empty) p.muted else p.ink,
     } }, null);
-    return it.clicked;
+    // The pill ends here: the hamburger is beside it, not inside it.
+    c.end();
+    if (hamburger(c, menu_open)) {
+        c.changed = true;
+        out = .menu;
+    }
+    return out;
 }
 
 const TabAction = enum { none, select, close };
@@ -196,4 +213,24 @@ test "tabs narrow to fit, then stop" {
     try std.testing.expectEqual(m.tab_width, tabSpan(1000, 2));
     try std.testing.expectApproxEqAbs(@as(f32, 98.2), tabSpan(1000, 10), 0.01);
     try std.testing.expectEqual(m.tab_min, tabSpan(1000, 100));
+}
+
+/// The menu button: three lines, in a thumb's circle.
+fn hamburger(c: *ui.Context, open: bool) bool {
+    const p = theme.of(c);
+    ui.key(c, "menu");
+    const side: f32 = 32;
+    const i = c.open(.{
+        .width = .{ .px = side },
+        .height = .{ .px = side },
+        .radius = side / 2,
+        .align_items = .center,
+        .justify = .center,
+        .control = true,
+        .background = if (open) p.wash else null,
+    }, null);
+    defer c.end();
+    const it = c.interact(i, .{});
+    ui.icon(c, "line.3.horizontal", .{ .size = 14, .color = p.ink });
+    return it.clicked;
 }
