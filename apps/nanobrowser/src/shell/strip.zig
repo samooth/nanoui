@@ -104,6 +104,7 @@ fn address(c: *ui.Context, url: []const u8, menu_open: bool) ?Action {
     }, "address row");
     defer c.end();
     const i = c.open(.{
+        .direction = .row,
         .grow = 1,
         .height = .{ .px = 32 },
         .radius = 16,
@@ -113,6 +114,7 @@ fn address(c: *ui.Context, url: []const u8, menu_open: bool) ?Action {
         .padding = .{ .left = 12, .right = 14 },
         .gap = 8,
         .align_items = .center,
+        .clip = true,
         .control = true,
     }, "address");
     const it = c.interact(i, .{});
