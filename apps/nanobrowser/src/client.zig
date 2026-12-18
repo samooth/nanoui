@@ -100,3 +100,133 @@ test "a pushed message is read once, oldest first" {
     try testing.expectEqualSlices(i32, &.{ 1, 2, 3 }, &seen);
     q.release();
 }
+
+/// Which renderer a message came from: the window routes by it, not by a
+/// pointer, once the two are processes.
+pub const RendererId = u32;
+
+/// What a message is, as a byte: stable, as two builds may be the two ends.
+const Tag = enum(u8) { navigate = 0, redraw = 1, loaded = 2, url_changed = 3, history = 4 };
+
+/// `msg` from `from`, as bytes for the other side: the renderer id, the tag,
+/// then what it carries (strings as their length and their bytes).
+pub fn encode(a: std.mem.Allocator, from: RendererId, msg: Message) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, from)));
+    switch (msg) {
+        .navigate => |n| {
+            try out.append(a, @backingInt(Tag.navigate));
+            try out.append(a, @as(u8, @intFromBool(n.new_tab)) | @as(u8, @intFromBool(n.post)) << 1);
+            try putString(a, &out, n.url);
+            try putString(a, &out, n.body);
+        },
+        .redraw => try out.append(a, @backingInt(Tag.redraw)),
+        .loaded => |l| {
+            try out.append(a, @backingInt(Tag.loaded));
+            try putString(a, &out, l.url);
+            try putString(a, &out, l.title);
+        },
+        .url_changed => |u| {
+            try out.append(a, @backingInt(Tag.url_changed));
+            try out.append(a, @intFromBool(u.pushed));
+            try putString(a, &out, u.url);
+        },
+        .history => |by| {
+            try out.append(a, @backingInt(Tag.history));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(i32, by)));
+        },
+    }
+    return out.toOwnedSlice(a);
+}
+
+fn putString(a: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
+    try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, @intCast(s.len))));
+    try out.appendSlice(a, s);
+}
+
+/// What `decode` read: the strings are into the bytes given, which must
+/// outlive them (the queue copies what it keeps).
+pub const Decoded = struct { from: RendererId, message: Message };
+
+pub const DecodeError = error{ Truncated, BadTag, BadLength };
+
+/// The message `bytes` hold, as `encode` wrote it.
+pub fn decode(bytes: []const u8) DecodeError!Decoded {
+    var at: usize = 0;
+    const from = try take(u32, bytes, &at);
+    const tag: Tag = std.enums.fromInt(Tag, try take(u8, bytes, &at)) orelse return error.BadTag;
+    const message: Message = switch (tag) {
+        .navigate => blk: {
+            const flags = try take(u8, bytes, &at);
+            const url = try takeString(bytes, &at);
+            const body = try takeString(bytes, &at);
+            break :blk .{ .navigate = .{ .url = url, .new_tab = flags & 1 != 0, .post = flags & 2 != 0, .body = body } };
+        },
+        .redraw => .redraw,
+        .loaded => .{ .loaded = .{ .url = try takeString(bytes, &at), .title = try takeString(bytes, &at) } },
+        .url_changed => .{ .url_changed = .{ .pushed = (try take(u8, bytes, &at)) != 0, .url = try takeString(bytes, &at) } },
+        .history => .{ .history = try take(i32, bytes, &at) },
+    };
+    return .{ .from = from, .message = message };
+}
+
+fn take(comptime T: type, bytes: []const u8, at: *usize) DecodeError!T {
+    if (at.* + @sizeOf(T) > bytes.len) return error.Truncated;
+    const v = std.mem.readInt(T, bytes[at.*..][0..@sizeOf(T)], .big);
+    at.* += @sizeOf(T);
+    return v;
+}
+
+fn takeString(bytes: []const u8, at: *usize) DecodeError![]const u8 {
+    const len = try take(u32, bytes, at);
+    if (at.* + len > bytes.len) return error.Truncated;
+    const s = bytes[at.*..][0..len];
+    at.* += len;
+    return s;
+}
+
+test "a message encodes and decodes as it was, with its renderer" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_]Message{
+        .{ .navigate = .{ .url = "https://example.com/a?b", .new_tab = true, .post = true, .body = "x=1" } },
+        .{ .navigate = .{ .url = "about:blank" } },
+        .redraw,
+        .{ .loaded = .{ .url = "https://example.com/", .title = "Example" } },
+        .{ .url_changed = .{ .url = "https://example.com/#a", .pushed = true } },
+        .{ .history = -2 },
+    };
+    for (cases) |msg| {
+        const bytes = try encode(a, 7, msg);
+        const got = try decode(bytes);
+        try testing.expectEqual(@as(RendererId, 7), got.from);
+        try testing.expectEqual(std.meta.activeTag(msg), std.meta.activeTag(got.message));
+        switch (msg) {
+            .navigate => |n| {
+                try testing.expectEqualStrings(n.url, got.message.navigate.url);
+                try testing.expectEqual(n.new_tab, got.message.navigate.new_tab);
+                try testing.expectEqual(n.post, got.message.navigate.post);
+                try testing.expectEqualStrings(n.body, got.message.navigate.body);
+            },
+            .loaded => |l| {
+                try testing.expectEqualStrings(l.url, got.message.loaded.url);
+                try testing.expectEqualStrings(l.title, got.message.loaded.title);
+            },
+            .url_changed => |u| {
+                try testing.expectEqualStrings(u.url, got.message.url_changed.url);
+                try testing.expectEqual(u.pushed, got.message.url_changed.pushed);
+            },
+            .history => |by| try testing.expectEqual(by, got.message.history),
+            .redraw => {},
+        }
+    }
+}
+
+test "a truncated or unknown message is refused, not read past" {
+    try testing.expectError(error.Truncated, decode(&.{ 0, 0, 0, 1, 0 }));
+    try testing.expectError(error.BadTag, decode(&.{ 0, 0, 0, 1, 99 }));
+    // A string longer than what came.
+    try testing.expectError(error.Truncated, decode(&.{ 0, 0, 0, 1, 2, 0, 0, 0, 9, 'a' }));
+}
