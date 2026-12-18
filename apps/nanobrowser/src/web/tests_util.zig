@@ -16,7 +16,7 @@ pub const Run = struct {
     t: ui.Tester = undefined,
 
     pub fn start(r: *Run) !void {
-        r.b = .{ .gpa = testing.allocator };
+        r.b = .{ .gpa = testing.allocator, .inbox = .init(testing.allocator) };
         try r.b.init();
         try r.t.init(testing.allocator, ui.View.init(&r.b, Browser.view), .{ .width = 900, .height = 600, .scale = 1 });
     }
@@ -33,7 +33,7 @@ pub const Run = struct {
         while (waited < 1000) : (waited += 1) {
             r.t.frame();
             var busy = false;
-            for (r.b.tabs.items) |t| if (t.page) |p| {
+            for (r.b.tabs.items) |t| if (t.renderer.page) |p| {
                 if (pageBusy(p)) busy = true;
             };
             for (r.b.retired.items) |p| if (pageBusy(p)) {
@@ -95,7 +95,7 @@ pub const Run = struct {
     }
 
     pub fn page(r: *Run) *Page {
-        return r.b.tabs.items[r.b.current].page.?;
+        return r.b.tabs.items[r.b.current].renderer.page.?;
     }
 
     pub fn world(r: *Run) *World {
@@ -117,12 +117,17 @@ pub const Run = struct {
         const w = r.world();
         const vm = w.vm;
         w.enter();
-        defer w.leave();
         const v = vm.eval(source, "test") catch |e| {
+            w.leave();
             if (e == error.Thrown) std.debug.print("\nthrew: {s}\nin: {s}\n", .{ vm.exceptionString(), source });
             return e;
         };
-        return vm.toStringSlice(v);
+        const out = vm.toStringSlice(v);
+        w.leave();
+        // The task is over: the window reads what the page asked for, as its
+        // loop would before the next one.
+        r.b.drain(&r.t.ctx);
+        return out;
     }
 
     pub fn expectJs(r: *Run, source: []const u8, want: []const u8) !void {

@@ -5,6 +5,7 @@ const std = @import("std");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const Page = @import("../page.zig").Page;
+const client = @import("../client.zig");
 const Tab = @import("tab.zig").Tab;
 const strip = @import("strip.zig");
 const omnibox = @import("omnibox.zig");
@@ -61,6 +62,8 @@ pub const Browser = struct {
     /// Pages let go of in this frame: what it has drawn may still read their
     /// strings, so they are freed when the next one starts.
     retired: std.ArrayList(*Page) = .empty,
+    /// What the pages asked of the window, on their way to it.
+    inbox: client.Queue,
 
     pub fn init(b: *Browser) !void {
         try b.newTab(null);
@@ -87,6 +90,7 @@ pub const Browser = struct {
         b.visited.deinit(b.gpa);
         b.freeRetired();
         b.retired.deinit(b.gpa);
+        b.inbox.deinit();
     }
 
     fn retire(ctx: *anyopaque, page: *Page) void {
@@ -106,7 +110,47 @@ pub const Browser = struct {
     }
 
     fn host(b: *Browser) Page.Host {
-        return .{ .ctx = b, .navigate = navigated, .redraw = redrawn, .loaded = pageLoaded, .uiContext = uiContext, .viewport = viewport, .urlChanged = urlChanged, .history = historyAsked, .retire = retire };
+        return .{ .ctx = b, .send = sent, .uiContext = uiContext, .viewport = viewport, .retire = retire };
+    }
+
+    /// The page's side of the boundary: what it asks goes to the inbox, and
+    /// the frame that reads it is asked for.
+    fn sent(ctx: *anyopaque, page: *Page, msg: client.Message) void {
+        const b: *Browser = @ptrCast(@alignCast(ctx));
+        b.inbox.push(page, msg) catch return;
+        redrawn(ctx);
+    }
+
+    /// Reads what the pages asked for, in order: their messages are the only
+    /// way they reach the window. Called each frame, and by a harness after a
+    /// script task, as the window's loop would.
+    pub fn drain(b: *Browser, c: *ui.Context) void {
+        while (b.inbox.pop()) |e| b.received(c, e.page, e.message);
+        b.inbox.release();
+    }
+
+    fn received(b: *Browser, c: *ui.Context, page: *Page, msg: client.Message) void {
+        const t = b.tabOf(page) orelse return;
+        switch (msg) {
+            .navigate => |to| {
+                if (to.new_tab) {
+                    b.newTab(to.url) catch {};
+                } else if (to.post) t.post(to.url, to.body) else t.go(to.url);
+            },
+            .redraw => {},
+            .loaded => |l| {
+                t.settled(l.url);
+                b.remember(l.url, l.title);
+            },
+            .url_changed => |u| if (u.pushed) t.pushed(page, u.url) else t.settled(u.url),
+            .history => |by| {
+                var left = by;
+                while (left < 0) : (left += 1) t.back();
+                while (left > 0) : (left -= 1) t.forward();
+            },
+        }
+        b.dirty = true;
+        c.changed = true;
     }
 
     pub fn redrawn(ctx: *anyopaque) void {
@@ -114,23 +158,6 @@ pub const Browser = struct {
         b.dirty = true;
         if (b.window) |w| w.redraw();
         if (b.context) |c| if (!c.building) if (c.waker) |waker| waker.wake(waker.ctx);
-    }
-
-    /// A page asks to go somewhere: a link, a form, `location.href`.
-    fn navigated(ctx: *anyopaque, page: *Page, to: Page.Navigation) void {
-        const b: *Browser = @ptrCast(@alignCast(ctx));
-        const t = b.tabOf(page) orelse return;
-        const dest = b.gpa.dupe(u8, to.url) catch return;
-        defer b.gpa.free(dest);
-        if (to.new_tab) {
-            b.newTab(dest) catch {};
-            return;
-        }
-        const body = b.gpa.dupe(u8, to.body) catch return;
-        defer b.gpa.free(body);
-        // After this frame's work on the page that asked: it is about to go.
-        if (to.post) t.post(dest, body) else t.go(dest);
-        redrawn(ctx);
     }
 
     fn uiContext(ctx: *anyopaque) ?*ui.Context {
@@ -141,32 +168,6 @@ pub const Browser = struct {
     fn viewport(ctx: *anyopaque) [2]f32 {
         const b: *Browser = @ptrCast(@alignCast(ctx));
         return b.page_size;
-    }
-
-    /// `history.pushState` or a fragment: the tab's entry is the new address.
-    fn urlChanged(ctx: *anyopaque, page: *Page, pushed: bool) void {
-        const b: *Browser = @ptrCast(@alignCast(ctx));
-        const t = b.tabOf(page) orelse return;
-        if (pushed) t.pushed(page, page.url()) else t.settled(page.url());
-        redrawn(ctx);
-    }
-
-    /// `history.go` past what the document itself pushed: the tab's own.
-    fn historyAsked(ctx: *anyopaque, page: *Page, by: i32) void {
-        const b: *Browser = @ptrCast(@alignCast(ctx));
-        const t = b.tabOf(page) orelse return;
-        var left = by;
-        while (left < 0) : (left += 1) t.back();
-        while (left > 0) : (left -= 1) t.forward();
-        redrawn(ctx);
-    }
-
-    fn pageLoaded(ctx: *anyopaque, page: *Page) void {
-        const b: *Browser = @ptrCast(@alignCast(ctx));
-        const t = b.tabOf(page) orelse return;
-        t.settled(page.url());
-        b.remember(page.url(), page.title());
-        redrawn(ctx);
     }
 
     fn remember(b: *Browser, url: []const u8, title: []const u8) void {
@@ -183,8 +184,8 @@ pub const Browser = struct {
     }
 
     fn tabOf(b: *Browser, page: *Page) ?*Tab {
-        for (b.tabs.items) |t| if (t.page == page) return t;
-        if (b.split) |t| if (t.page == page) return t;
+        for (b.tabs.items) |t| if (t.renderer.page == page) return t;
+        if (b.split) |t| if (t.renderer.page == page) return t;
         return null;
     }
 
@@ -261,8 +262,8 @@ pub const Browser = struct {
             b.find_open = true;
             b.find_wants_focus = true;
         }
-        if (c.shortcut(.{ .key = 'g', .cmd = true })) if (t) |x| if (x.page) |p| p.findStep(1);
-        if (c.shortcut(.{ .key = 'g', .cmd = true, .shift = true })) if (t) |x| if (x.page) |p| p.findStep(-1);
+        if (c.shortcut(.{ .key = 'g', .cmd = true })) if (t) |x| if (x.renderer.page) |p| p.findStep(1);
+        if (c.shortcut(.{ .key = 'g', .cmd = true, .shift = true })) if (t) |x| if (x.renderer.page) |p| p.findStep(-1);
         if (c.shortcut(.{ .key = '\t', .ctrl = true })) b.current = (b.current + 1) % @max(b.tabs.items.len, 1);
         if (c.shortcut(.{ .key = '\t', .ctrl = true, .shift = true })) b.current = (b.current + b.tabs.items.len - 1) % @max(b.tabs.items.len, 1);
         for (0..9) |i| if (c.shortcut(.{ .key = '1' + @as(u21, @intCast(i)), .cmd = true })) {
@@ -271,10 +272,10 @@ pub const Browser = struct {
         if (c.shortcut(.{ .key = ui.Shortcut.escape })) {
             if (b.finder.showing) b.finder.showing = false else if (b.address_open) b.address_open = false else if (b.find_open) {
                 b.find_open = false;
-                if (t) |x| if (x.page) |p| p.findStop();
+                if (t) |x| if (x.renderer.page) |p| p.findStop();
             } else if (t) |x| {
                 if (x.loading()) {
-                    x.page.?.stop();
+                    x.renderer.page.?.stop();
                 } else if (@import("builtin").abi.isAndroid()) {
                     // The system's Back, which the app offers as Escape
                     // first: out of the page it is on.
@@ -289,6 +290,7 @@ pub const Browser = struct {
         b.dirty = false;
         b.context = c;
         b.freeRetired();
+        b.drain(c);
         b.shortcuts(c);
         b.keepTitle();
         _ = c.open(.{ .width = .fill, .height = .fill, .background = p.ground }, "browser");
@@ -333,14 +335,16 @@ pub const Browser = struct {
     /// A tab's page in a rectangle, or the field alone on an empty tab.
     fn pageIn(b: *Browser, c: *ui.Context, t: *Tab, x: f32, y: f32, w: f32, h: f32, side: bool) void {
         b.page_size = .{ w, h };
-        if (t.page) |page| {
+        if (t.renderer.page) |page| {
             page.view(c, .{ .x = x, .y = y, .w = w, .h = h });
-            return;
+        } else if (!b.address_open or side) {
+            var buf: [max_offers]omnibox.Offer = undefined;
+            const r = b.box.view(c, x, y, w, h, false, b.currentOffers(c, &buf), b.engine);
+            b.fieldResult(c, t, r);
         }
-        if (b.address_open and !side) return;
-        var buf: [max_offers]omnibox.Offer = undefined;
-        const r = b.box.view(c, x, y, w, h, false, b.currentOffers(c, &buf), b.engine);
-        b.fieldResult(c, t, r);
+        // What the page asked for while drawing: after its frame's work, as
+        // a navigation must wait for the page that asked to be done.
+        b.drain(c);
     }
 
     fn fieldResult(b: *Browser, c: *ui.Context, t: *Tab, r: omnibox.Omnibox.Result) void {
@@ -406,7 +410,7 @@ pub const Browser = struct {
             .back => if (t) |x| x.back(),
             .forward => if (t) |x| x.forward(),
             .reload => if (t) |x| {
-                if (x.loading()) x.page.?.stop() else x.reload();
+                if (x.loading()) x.renderer.page.?.stop() else x.reload();
             },
             .address => b.openAddress(),
         }
@@ -429,7 +433,7 @@ pub const Browser = struct {
             .new_tab => b.newTab(null) catch {},
             .close_tab => if (t != null) b.closeTab(b.current),
             .reload => if (t) |x| {
-                if (x.loading()) x.page.?.stop() else x.reload();
+                if (x.loading()) x.renderer.page.?.stop() else x.reload();
             },
             .find => {
                 b.find_open = true;
@@ -505,7 +509,7 @@ pub const Browser = struct {
     fn findBar(b: *Browser, c: *ui.Context, top: f32) void {
         const p = theme.of(c);
         const t = b.live() orelse return;
-        const page = t.page orelse return;
+        const page = t.renderer.page orelse return;
         _ = c.open(.{
             .absolute = true,
             .fixed = true,

@@ -142,21 +142,16 @@ pub const Page = struct {
     /// What a page asks of the window it is in.
     pub const Host = struct {
         ctx: *anyopaque,
-        navigate: *const fn (ctx: *anyopaque, page: *Page, to: Navigation) void,
-        /// Something changed outside a frame: draw one.
-        redraw: *const fn (ctx: *anyopaque) void,
-        /// It settled on a URL and a title.
-        loaded: *const fn (ctx: *anyopaque, page: *Page) void,
+        /// What it asks, as a message: taken now, read when the window can.
+        send: *const fn (ctx: *anyopaque, page: *Page, msg: @import("client.zig").Message) void,
         /// The window's context for measuring text outside a frame; null until
-        /// a frame has drawn.
+        /// a frame has drawn. (The engine will own its text as a process.)
         uiContext: *const fn (ctx: *anyopaque) ?*nanoui.ui.Context,
         /// The size a page has in the window, for one not drawn yet.
         viewport: *const fn (ctx: *anyopaque) [2]f32,
-        /// The page moved to another address by itself (`history`, a fragment).
-        urlChanged: *const fn (ctx: *anyopaque, page: *Page, pushed: bool) void,
-        /// `history.go` past the entries the document itself pushed.
-        history: *const fn (ctx: *anyopaque, page: *Page, by: i32) void,
-        /// Holds a dying page to the next frame: this frame's strings may be its.
+        /// Holds a dying page to the next frame: this frame's strings may be
+        /// its. Not a message: it hands the page's life over, and the
+        /// renderer will own its pages when it is a process.
         retire: *const fn (ctx: *anyopaque, page: *Page) void,
     };
 
@@ -293,7 +288,7 @@ pub const Page = struct {
     }
 
     pub fn redraw(p: *Page) void {
-        if (!p.dead) p.host.redraw(p.host.ctx);
+        if (!p.dead) p.host.send(p.host.ctx, p, .redraw);
     }
 
     /// The page is at `to` now, without loading anything.
@@ -302,7 +297,7 @@ pub const Page = struct {
         p.gpa.free(p.final_url);
         p.final_url = copy;
         p.doc.url = copy;
-        if (!p.dead) p.host.urlChanged(p.host.ctx, p, pushed);
+        if (!p.dead) p.host.send(p.host.ctx, p, .{ .url_changed = .{ .url = p.url(), .pushed = pushed } });
     }
 
     /// The tab went back or forward within what this document pushed.
@@ -313,7 +308,7 @@ pub const Page = struct {
     pub fn navigate(p: *Page, to: Navigation) void {
         // A page from the web doesn't open files.
         if (std.ascii.startsWithIgnoreCase(to.url, "file:") and !std.ascii.startsWithIgnoreCase(p.final_url, "file:")) return;
-        if (!p.dead) p.host.navigate(p.host.ctx, p, to);
+        if (!p.dead) p.host.send(p.host.ctx, p, .{ .navigate = .{ .url = to.url, .new_tab = to.new_tab, .post = to.post, .body = to.body } });
     }
 
     /// Starts fetching `dest`.
@@ -463,7 +458,7 @@ pub const Page = struct {
         if (p.dead) return;
         p.finishLoadCheck();
         if (p.dead) return;
-        if (p.state != .done) p.host.loaded(p.host.ctx, p);
+        if (p.state != .done) p.host.send(p.host.ctx, p, .{ .loaded = .{ .url = p.url(), .title = p.title() } });
         p.redraw();
     }
 
@@ -474,7 +469,7 @@ pub const Page = struct {
         const scripts_own: u32 = if (p.js) |w| w.net_pending else 0;
         if (p.state == .parsed and p.pending <= scripts_own) {
             p.state = .done;
-            p.host.loaded(p.host.ctx, p);
+            p.host.send(p.host.ctx, p, .{ .loaded = .{ .url = p.url(), .title = p.title() } });
         }
     }
 };

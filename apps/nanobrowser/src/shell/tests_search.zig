@@ -12,7 +12,7 @@ const Run = struct {
     t: ui.Tester = undefined,
 
     fn start(r: *Run) !void {
-        r.b = .{ .gpa = testing.allocator, .search_base = "data:text/html,found-" };
+        r.b = .{ .gpa = testing.allocator, .inbox = .init(testing.allocator), .search_base = "data:text/html,found-" };
         try r.b.init();
         try r.t.init(testing.allocator, ui.View.init(&r.b, Browser.view), .{ .width = 900, .height = 600 });
     }
@@ -22,7 +22,7 @@ const Run = struct {
         while (waited < 300) : (waited += 1) {
             r.t.frame();
             nanoui.runFor(0.002);
-            const busy = if (r.b.tabs.items[0].page) |p| p.pending > 0 else false;
+            const busy = if (r.b.tabs.items[0].renderer.page) |p| p.pending > 0 else false;
             if (!busy and waited >= 8) break;
         }
         r.t.deinit();
@@ -34,12 +34,12 @@ const Run = struct {
         while (i < 200) : (i += 1) {
             r.t.frame();
             nanoui.runFor(0.002);
-            if (r.b.tabs.items[0].page) |p| if (!p.isLoading() and i > 8) break;
+            if (r.b.tabs.items[0].renderer.page) |p| if (!p.isLoading() and i > 8) break;
         }
     }
 
     fn url(r: *Run) []const u8 {
-        return r.b.tabs.items[0].page.?.url();
+        return r.b.tabs.items[0].renderer.page.?.url();
     }
 };
 

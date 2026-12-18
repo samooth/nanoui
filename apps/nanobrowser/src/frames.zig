@@ -95,31 +95,30 @@ fn parseSandbox(n: *const dom.Node) Sandbox {
 
 /// The child's host: what it asks of the window goes through its owner.
 fn hostOf(f: *Frame) Page.Host {
-    return .{ .ctx = f, .navigate = childNavigate, .redraw = childRedraw, .loaded = childLoaded, .uiContext = childUi, .viewport = childViewport, .urlChanged = childUrl, .history = childHistory, .retire = childRetire };
+    return .{ .ctx = f, .send = childSend, .uiContext = childUi, .viewport = childViewport, .retire = childRetire };
 }
 
-fn frameFrom(ctx: *anyopaque) *Frame {
-    return @ptrCast(@alignCast(ctx));
-}
-
-fn childNavigate(ctx: *anyopaque, page: *Page, to: Page.Navigation) void {
+/// The child's messages: navigation and redraws go to its owner, the rest
+/// are the window's already.
+fn childSend(ctx: *anyopaque, page: *Page, msg: @import("client.zig").Message) void {
     const f = frameFrom(ctx);
-    if (to.new_tab) {
-        if (f.sandbox.popups) f.owner.host.navigate(f.owner.host.ctx, f.owner, to);
-        return;
+    switch (msg) {
+        .navigate => |to| {
+            if (to.new_tab) {
+                if (f.sandbox.popups) f.owner.host.send(f.owner.host.ctx, f.owner, .{ .navigate = to });
+                return;
+            }
+            navigateTo(f, to.url, if (to.post) .{ .method = "POST", .body = to.body } else .{});
+        },
+        .redraw => f.owner.redraw(),
+        .loaded => loadedTold(f, page),
+        .url_changed, .history => {},
     }
-    _ = page;
-    navigateTo(f, to.url, if (to.post) .{ .method = "POST", .body = to.body } else .{});
 }
 
-fn childRedraw(ctx: *anyopaque) void {
-    frameFrom(ctx).owner.redraw();
-}
-
-/// The child reached a resting point: its element hears `load`, and the next frame
-/// in the queue gets a turn.
-fn childLoaded(ctx: *anyopaque, page: *Page) void {
-    const f = frameFrom(ctx);
+/// The child reached a resting point: its element hears `load`, and the next
+/// frame in the queue gets a turn.
+fn loadedTold(f: *Frame, page: *Page) void {
     if (page.state != .done and page.state != .failed) return;
     f.loading = false;
     if (!f.load_told) {
@@ -127,6 +126,15 @@ fn childLoaded(ctx: *anyopaque, page: *Page) void {
         @import("web/web.zig").imageDone(f.owner, f.node, true);
     }
     f.owner.redraw();
+}
+
+fn frameFrom(ctx: *anyopaque) *Frame {
+    return @ptrCast(@alignCast(ctx));
+}
+
+fn childRetire(ctx: *anyopaque, page: *Page) void {
+    const o = frameFrom(ctx).owner;
+    o.host.retire(o.host.ctx, page);
 }
 
 fn childUi(ctx: *anyopaque) ?*nanoui.ui.Context {
@@ -143,15 +151,6 @@ fn childViewport(ctx: *anyopaque) [2]f32 {
         return .{ r.w, r.h };
     }
     return .{ 0, 0 };
-}
-
-fn childUrl(_: *anyopaque, _: *Page, _: bool) void {}
-
-fn childHistory(_: *anyopaque, _: *Page, _: i32) void {}
-
-fn childRetire(ctx: *anyopaque, page: *Page) void {
-    const o = frameFrom(ctx).owner;
-    o.host.retire(o.host.ctx, page);
 }
 
 /// What the iframe's attributes ask it to show.
@@ -392,7 +391,7 @@ fn begin(f: *Frame, url: []const u8, req: Page.Load, srcdoc: ?[]const u8) void {
         child.doc.url = child.final_url;
         child.documentArrived(200, text, url, "text/html", "");
     } else child.load(url, req);
-    if (f.page == child and (child.state == .done or child.state == .failed)) childLoaded(f, child);
+    if (f.page == child and (child.state == .done or child.state == .failed)) loadedTold(f, child);
 }
 
 /// The frame goes to another address: its old page leaves.

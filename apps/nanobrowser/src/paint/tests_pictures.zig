@@ -305,7 +305,7 @@ test "a picture a window wide at 2x keeps its pixels" {
     const src = try std.fmt.allocPrint(gpa, body ++ "<img src=\"{s}\" style=\"display:block;width:800px;height:4px\">", .{url});
     defer gpa.free(src);
     var r: Run = undefined;
-    r.b = .{ .gpa = gpa };
+    r.b = .{ .gpa = gpa, .inbox = .init(gpa) };
     try r.b.init();
     try r.t.init(gpa, ui.View.init(&r.b, @import("../shell/browser.zig").Browser.view), .{ .width = 900, .height = 600, .scale = 2 });
     defer r.stop();

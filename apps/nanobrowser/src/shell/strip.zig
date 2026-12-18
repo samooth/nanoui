@@ -163,7 +163,7 @@ fn tab(c: *ui.Context, t: *Tab, live: bool, span: f32) TabAction {
     if (it.clicked) result = .select;
     if (t.loading()) {
         ui.icon(c, "circle.dotted", .{ .size = 13, .frame = 16, .color = p.muted });
-    } else if (t.page) |page| {
+    } else if (t.renderer.page) |page| {
         if (page.favicon()) |bytes| {
             if (!ui.image(c, .{ .key = page.faviconKey(), .source = .{ .encoded = bytes }, .box = .{ .w = 16, .h = 16 }, .radius = 3 }))
                 ui.icon(c, "globe", .{ .size = 13, .frame = 16, .color = p.muted });

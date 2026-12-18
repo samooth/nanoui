@@ -17,7 +17,7 @@ const Run = struct {
     t: ui.Tester = undefined,
 
     fn start(r: *Run) !void {
-        r.b = .{ .gpa = testing.allocator };
+        r.b = .{ .gpa = testing.allocator, .inbox = .init(testing.allocator) };
         try r.b.init();
         try r.t.init(testing.allocator, ui.View.init(&r.b, Browser.view), .{ .width = 900, .height = 600, .scale = 1 });
     }
@@ -45,7 +45,7 @@ const Run = struct {
     }
 
     fn page(r: *Run) *Page {
-        return r.b.tabs.items[r.b.current].page.?;
+        return r.b.tabs.items[r.b.current].renderer.page.?;
     }
 
     fn boxOf(r: *Run, id: []const u8) ?*box.Box {

@@ -18,7 +18,7 @@ pub fn main(init: std.process.Init) !void {
     web.setLogging(init.environ_map.get("NANOBROWSER_LOG") != null);
     const app = try nanoui.App.create(init, .{ .name = "nanobrowser" });
     defer app.destroy();
-    var browser: Browser = .{ .gpa = app.gpa };
+    var browser: Browser = .{ .gpa = app.gpa, .inbox = .init(app.gpa) };
     defer browser.deinit();
     try browser.init();
     try browser.connect();
@@ -46,9 +46,9 @@ pub fn main(init: std.process.Init) !void {
     try app.run();
     browser.context = null;
     if (init.environ_map.get("NANOBROWSER_EVAL")) |source| {
-        if (browser.tabs.items[browser.current].page) |page| @import("dump.zig").eval(page, source);
+        if (browser.tabs.items[browser.current].renderer.page) |page| @import("dump.zig").eval(page, source);
     }
     if (init.environ_map.get("NANOBROWSER_DUMP")) |file| {
-        if (browser.tabs.items[browser.current].page) |page| try @import("dump.zig").write(app.gpa, page, file);
+        if (browser.tabs.items[browser.current].renderer.page) |page| try @import("dump.zig").write(app.gpa, page, file);
     }
 }

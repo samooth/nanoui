@@ -4,6 +4,7 @@ const std = @import("std");
 const nanoui = @import("nanoui");
 const Page = @import("../page.zig").Page;
 const address = @import("address.zig");
+const Renderer = @import("../renderer.zig").Renderer;
 
 /// `doc`: the page this entry is a state of, when scripts pushed it
 /// (`history.pushState`, a fragment): going there needs no load.
@@ -12,7 +13,8 @@ pub const Entry = struct { url: []u8, scroll: f32 = 0, doc: ?*Page = null };
 pub const Tab = struct {
     gpa: std.mem.Allocator,
     host: Page.Host,
-    page: ?*Page = null,
+    /// The engine side: the page it shows now.
+    renderer: Renderer = .{},
     history: std.ArrayList(Entry) = .empty,
     /// Which entry shows.
     at: usize = 0,
@@ -26,7 +28,7 @@ pub const Tab = struct {
     }
 
     pub fn destroy(t: *Tab) void {
-        if (t.page) |p| p.destroy();
+        t.renderer.destroy();
         for (t.history.items) |e| t.gpa.free(e.url);
         t.history.deinit(t.gpa);
         t.gpa.destroy(t);
@@ -37,12 +39,12 @@ pub const Tab = struct {
     }
 
     pub fn url(t: *const Tab) []const u8 {
-        if (t.page) |p| return p.url();
+        if (t.renderer.page) |p| return p.url();
         return if (t.history.items.len > 0) t.history.items[t.at].url else "";
     }
 
     pub fn title(t: *Tab) []const u8 {
-        if (t.page) |p| {
+        if (t.renderer.page) |p| {
             const s = p.title();
             if (s.len > 0) return s;
         }
@@ -51,7 +53,7 @@ pub const Tab = struct {
     }
 
     pub fn loading(t: *const Tab) bool {
-        return if (t.page) |p| p.isLoading() else false;
+        return if (t.renderer.page) |p| p.isLoading() else false;
     }
 
     /// Goes to `dest`, leaving what was ahead of here behind.
@@ -94,7 +96,7 @@ pub const Tab = struct {
         if (!t.canGoBack()) return;
         t.keepScroll();
         t.at -= 1;
-        if (t.sameDocument()) return t.page.?.stepHistory(-1);
+        if (t.sameDocument()) return t.renderer.step(-1);
         t.show(.{});
     }
 
@@ -107,8 +109,7 @@ pub const Tab = struct {
 
     /// Empties it: what a new tab shows.
     pub fn clear(t: *Tab) void {
-        if (t.page) |p| p.destroy();
-        t.page = null;
+        t.renderer.destroy();
         for (t.history.items) |e| t.gpa.free(e.url);
         t.history.clearRetainingCapacity();
         t.at = 0;
@@ -118,13 +119,13 @@ pub const Tab = struct {
         if (!t.canGoForward()) return;
         t.keepScroll();
         t.at += 1;
-        if (t.sameDocument()) return t.page.?.stepHistory(1);
+        if (t.sameDocument()) return t.renderer.step(1);
         t.show(.{});
     }
 
     fn sameDocument(t: *const Tab) bool {
         const d = t.history.items[t.at].doc orelse return false;
-        return t.page == d;
+        return t.renderer.page == d;
     }
 
     /// The page's scripts pushed a state: a new entry, ahead of here given up.
@@ -157,18 +158,13 @@ pub const Tab = struct {
     }
 
     fn keepScroll(t: *Tab) void {
-        if (t.page) |p| if (t.history.items.len > 0) {
+        if (t.renderer.page) |p| if (t.history.items.len > 0) {
             t.history.items[t.at].scroll = p.scrollY();
         };
     }
 
     fn show(t: *Tab, req: Page.Load) void {
-        if (t.page) |p| p.destroy();
-        t.page = null;
         const e = t.history.items[t.at];
-        const p = Page.create(t.gpa, t.host) catch return;
-        t.page = p;
-        p.restore_scroll = e.scroll;
-        p.load(e.url, req);
+        t.renderer.load(t.gpa, t.host, e.url, req, e.scroll);
     }
 };

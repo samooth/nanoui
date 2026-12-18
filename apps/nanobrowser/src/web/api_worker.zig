@@ -33,17 +33,14 @@ fn from(ctx: *anyopaque) *Worker {
     return @ptrCast(@alignCast(ctx));
 }
 
-fn noNavigate(_: *anyopaque, _: *Page, _: Page.Navigation) void {}
-fn noRedraw(_: *anyopaque) void {}
-fn noLoaded(_: *anyopaque, _: *Page) void {}
+/// A worker has no window: what a page would ask of one goes nowhere.
+fn noSend(_: *anyopaque, _: *Page, _: @import("../client.zig").Message) void {}
 fn noUi(_: *anyopaque) ?*nanoui.ui.Context {
     return null;
 }
 fn noViewport(_: *anyopaque) [2]f32 {
     return .{ 0, 0 };
 }
-fn noUrl(_: *anyopaque, _: *Page, _: bool) void {}
-fn noHistory(_: *anyopaque, _: *Page, _: i32) void {}
 fn retire(ctx: *anyopaque, page: *Page) void {
     const o = from(ctx).owner;
     o.host.retire(o.host.ctx, page);
@@ -80,7 +77,7 @@ fn workerNew(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const gpa = o.gpa;
     const x = try gpa.create(Worker);
     errdefer gpa.destroy(x);
-    const child = Page.create(gpa, .{ .ctx = x, .navigate = noNavigate, .redraw = noRedraw, .loaded = noLoaded, .uiContext = noUi, .viewport = noViewport, .urlChanged = noUrl, .history = noHistory, .retire = retire }) catch return error.OutOfMemory;
+    const child = Page.create(gpa, .{ .ctx = x, .send = noSend, .uiContext = noUi, .viewport = noViewport, .retire = retire }) catch return error.OutOfMemory;
     // A worker is under the policy of the page that started it, whatever it runs.
     child.csp.addAll(child.arena(), o.csp) catch {};
     x.* = .{ .id = next_id, .owner = o, .page = child };

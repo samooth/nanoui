@@ -8,7 +8,7 @@ const menu_bar = @import("menu_bar.zig");
 const testing = std.testing;
 
 test "⌘W is the tab's in the menu bar, and leaves the browser open" {
-    var b: Browser = .{ .gpa = testing.allocator };
+    var b: Browser = .{ .gpa = testing.allocator, .inbox = .init(testing.allocator) };
     try b.init();
     defer b.deinit();
     var t: ui.Tester = undefined;

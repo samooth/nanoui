@@ -320,7 +320,7 @@ pub const World = struct {
         if (w.pending_history != 0) {
             const by = w.pending_history;
             w.pending_history = 0;
-            p.host.history(p.host.ctx, p, by);
+            p.host.send(p.host.ctx, p, .{ .history = by });
         }
         if (w.redraw_due) {
             if (caller_page) |cp| {

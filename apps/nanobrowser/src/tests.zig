@@ -21,6 +21,7 @@ test {
     _ = @import("css/effects.zig");
     _ = @import("css/transform.zig");
     _ = @import("css/animate.zig");
+    _ = @import("client.zig");
     _ = @import("page.zig");
     _ = @import("perf_rules.zig");
     _ = @import("page_view.zig");
