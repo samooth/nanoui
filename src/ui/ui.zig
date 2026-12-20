@@ -264,6 +264,7 @@ pub const TesterOptions = @import("tester.zig").Options;
 pub const TesterShared = @import("tester.zig").Shared;
 pub const textArea = @import("textarea.zig").textArea;
 pub const qr = @import("qr_draw.zig").qr;
+pub const eink = @import("eink.zig");
 pub const QrOptions = @import("qr_draw.zig").Options;
 pub const AreaOptions = @import("textarea.zig").AreaOptions;
 /// Focuses the field built next (`c.focusNext`), selecting all its text if asked.

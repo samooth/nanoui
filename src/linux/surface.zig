@@ -361,6 +361,10 @@ pub fn resized(s: *Surface, w: *gtk.Widget) void {
     s.frame();
 }
 
+// Pointer events, also from a touchscreen: GTK 3 emulates them for a
+// single touch when the widget claims no touch events (it doesn't), so a
+// finger taps, drags and scrolls as a mouse does. Multi-touch gestures
+// (pinch, two-finger swipe) are not handled here.
 fn onPress(w: *gtk.Widget, e: *gtk.Event, data: ?*anyopaque) callconv(.c) c_int {
     const s = of(data);
     const g = &gtk.api;
