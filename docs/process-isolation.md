@@ -265,8 +265,11 @@ Exit: the isolation table below is checked on each platform, with tests.
   messages over a socket pair (POSIX, close-on-exec); and the binary has a
   hidden renderer mode: `--renderer-ping` spawns it as a child whose stdin is
   one end of the pair, sends it a serialized navigation and reads the answer
-  it sends back. Not yet: the page engine in the child, shared memory frames,
-  and compositing.
+  it sends back. The page engine now runs in the child, in an offscreen
+  nanoui frame (`ui.Tester`, no window): a `data:` page is parsed, laid out
+  and drawn there, and the page's own "loaded" message carries its title
+  back to the parent. Not yet: pixel frames over shared memory, compositing
+  in the parent, and input going the other way.
 
 ## Rough size
 
