@@ -1,8 +1,8 @@
 # Documentación en español
 
 Versiones en español de los documentos de `docs/`. Cada uno enlaza su original en
-inglés, y el original enlaza de vuelta aquí. El resto de documentación del repo
-(fuera de `docs/`) sigue solo en inglés por ahora.
+inglés, y el original enlaza de vuelta aquí. El README del proyecto también está en
+español: [README.es.md](../../README.es.md).
 
 ## El motor y el navegador
 
@@ -12,6 +12,7 @@ inglés, y el original enlaza de vuelta aquí. El resto de documentación del re
 
 ## Plataformas
 
+- [Plataformas](platforms.md)
 - [Android](android.md)
 - [iOS](ios.md)
 - [Páginas web en Linux](linux-pages.md)
@@ -43,6 +44,10 @@ inglés, y el original enlaza de vuelta aquí. El resto de documentación del re
 - [Navegación de página y política de peticiones](page-navigation.md)
 - [Caída de archivos en la webview (`PageOptions.file_drop`)](page-file-drop.md)
 - [Selección y transferencia de archivos entre hosts](file-transfer.md)
+
+## Aplicaciones
+
+- [Aplicaciones](apps.md)
 
 ## Proceso y herramientas
 
