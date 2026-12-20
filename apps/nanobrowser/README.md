@@ -1,3 +1,5 @@
+[Español](README.es.md)
+
 # nanobrowser
 
 A web browser on [nanoui](../../README.md), with an engine of its own: no WebKit, no

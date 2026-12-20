@@ -1,3 +1,5 @@
+[Español](es/page-file-drop.md)
+
 # Webview File Drops (`PageOptions.file_drop`)
 
 `PageOptions.file_drop` lets a Zig host intercept OS file drops aimed at a `nanoui` webview page (both whole-window `.page` windows and docked `Window.dockPage` views on macOS and Windows) without relying on internal Objective-C class names or private WebView patches.

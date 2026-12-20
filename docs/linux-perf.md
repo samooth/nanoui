@@ -1,3 +1,5 @@
+[Español](es/linux-perf.md)
+
 # Linux performance hill-climb
 
 Headless measurements of nanoui on Linux against itself and other GUI

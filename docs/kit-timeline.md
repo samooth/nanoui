@@ -1,3 +1,5 @@
+[Español](es/kit-timeline.md)
+
 # Timeline rows
 
 `nanoui.kit.timelineItem(c, opts) ui.Div` opens a full-width horizontal row

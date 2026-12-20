@@ -1,3 +1,5 @@
+[Español](es/native-overlays.md)
+
 # Focus and accessibility in native overlays
 
 For a modal overlay drawn within a view, keep the active layer and the

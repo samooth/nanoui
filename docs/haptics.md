@@ -1,3 +1,5 @@
+[Español](es/haptics.md)
+
 # Haptics
 
 `nanoui.haptics` plays the physical click native apps give when something

@@ -1,3 +1,5 @@
+[Español](es/windows-pages.md)
+
 # Web pages on Windows
 
 The same pages macOS shows in WKWebView, in Microsoft Edge's WebView2. The

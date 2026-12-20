@@ -1,3 +1,5 @@
+[Español](es/shared-view-hosts.md)
+
 # Run one view on two hosts
 
 [Counter](../examples/counter/main.zig) defines its state and view once.

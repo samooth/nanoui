@@ -1,3 +1,5 @@
+[Español](es/page-navigation.md)
+
 # Page navigation and request policy
 
 Use `PageOptions.defer_initial_load` when the first URL depends on app state.

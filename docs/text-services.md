@@ -1,3 +1,5 @@
+[Español](es/text-services.md)
+
 # Native Text Services for Custom Text Views
 
 Custom text editors (terminal buffers, rich documents, code views) that draw their

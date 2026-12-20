@@ -1,3 +1,5 @@
+[Español](es/declarative-authoring.md)
+
 # Declarative authoring experiment
 
 This experiment compared the existing Zig builder with a small external

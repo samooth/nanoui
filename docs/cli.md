@@ -1,3 +1,5 @@
+[Español](es/cli.md)
+
 # `nui` CLI
 
 `nui` is the command-line tool for creating, building, testing, and

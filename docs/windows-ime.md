@@ -1,3 +1,5 @@
+[Español](es/windows-ime.md)
+
 # The Windows IME: why the candidate list never showed
 
 What was found, what is still open, and where the evidence for each claim is.

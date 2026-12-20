@@ -1,3 +1,5 @@
+[Español](es/motion.md)
+
 # ui.motion
 
 Declarative, interruptible animation for nanoui's native UI. Every frame you

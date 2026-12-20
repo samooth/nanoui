@@ -1,3 +1,5 @@
+[Español](es/text-index-audit.md)
+
 # Text index audit
 
 ## Units used today

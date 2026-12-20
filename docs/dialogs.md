@@ -1,3 +1,5 @@
+[Español](es/dialogs.md)
+
 # Dialog Lifetimes, Filters, and Secure Prompts
 
 nanoui provides synchronous modal system dialogs (`nanoui.dialog.open`, `save`, `message`, `prompt`), shared window-owned session state (`nanoui.dialog_session.Session`), and window-owned asynchronous macOS sheets (`openSheet`, `saveSheet`, `promptSheet`, `cancelForWindow`).

@@ -1,3 +1,5 @@
+[Español](es/benchmarks.md)
+
 # nanoui Benchmarks
 
 Baseline: **[`v0.14.8`](https://github.com/justrach/nanoui/releases/tag/v0.14.8)** (2026-11-20).

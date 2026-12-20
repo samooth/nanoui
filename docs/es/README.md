@@ -1,13 +1,52 @@
 # Documentación en español
 
-Solo esta parte de `docs/` está traducida; el resto está por ahora únicamente
-en inglés.
+Versiones en español de los documentos de `docs/`. Cada uno enlaza su original en
+inglés, y el original enlaza de vuelta aquí. El resto de documentación del repo
+(fuera de `docs/`) sigue solo en inglés por ahora.
 
-- [Aislamiento de sitios y de procesos](process-isolation.md): el plan por
-  fases para sacar el motor de nanobrowser a procesos aparte y encerrarlo en un
-  sandbox.
-- [Códigos QR](qr.md): `ui.qr` y el codificador de QR de nanoui: qué admite,
-  cómo se dibuja y cómo conservar la matriz entre frames.
-- [Ventanas seguras](secure-windows.md): mantener una ventana fuera de las
-  capturas, y por dónde puede salir un secreto (portapapeles, accesibilidad,
-  logs, snapshots).
+## El motor y el navegador
+
+- [Aislamiento de sitios y de procesos](process-isolation.md)
+- [Códigos QR](qr.md)
+- [Ventanas seguras, y por dónde puede ir un secreto](secure-windows.md)
+
+## Plataformas
+
+- [Android](android.md)
+- [iOS](ios.md)
+- [Páginas web en Linux](linux-pages.md)
+- [Escalada de rendimiento en Linux](linux-perf.md)
+- [Páginas web en Windows](windows-pages.md)
+- [El IME de Windows: por qué nunca apareció la lista de candidatos](windows-ime.md)
+- [Arranque del runtime de macOS](macos-runtime.md)
+- [Controles opcionales de renderizado de escritorio](desktop-parity.md)
+
+## UI, texto y movimiento
+
+- [Semántica de accesibilidad](accessibility.md)
+- [Servicios de texto nativos para vistas de texto personalizadas](text-services.md)
+- [Auditoría de índices de texto](text-index-audit.md)
+- [Ciclo de vida del caret](caret-lifecycle.md)
+- [Filas con ajuste](wrapping-rows.md)
+- [ui.motion](motion.md)
+- [Presets de Motion y efectos reutilizables](motion-catalog.md)
+- [Filas de timeline](kit-timeline.md)
+- [Háptica](haptics.md)
+- [Tiempos de vida de diálogos, filtros y prompts seguros](dialogs.md)
+- [Foco y accesibilidad en overlays nativos](native-overlays.md)
+- [Experimento de autoría declarativa](declarative-authoring.md)
+- [Ejecutar una vista en dos hosts](shared-view-hosts.md)
+- [Usar un provider con kit.picker](picker-providers.md)
+
+## Páginas, red y archivos
+
+- [Navegación de página y política de peticiones](page-navigation.md)
+- [Caída de archivos en la webview (`PageOptions.file_drop`)](page-file-drop.md)
+- [Selección y transferencia de archivos entre hosts](file-transfer.md)
+
+## Proceso y herramientas
+
+- [CLI `nui`](cli.md)
+- [Benchmarks de nanoui](benchmarks.md)
+- [Hoja de ruta de nanoui](roadmap.md)
+- [Hooks de Git](git-hooks.md)

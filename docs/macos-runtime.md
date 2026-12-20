@@ -1,3 +1,5 @@
+[Español](es/macos-runtime.md)
+
 # macOS runtime startup
 
 The precompiled macOS runtime supplies the default NanoUI panic and debug

@@ -1,3 +1,5 @@
+[Español](es/android.md)
+
 # Android
 
 How nanoui builds for Android, what an app needs, and what isn't there yet.

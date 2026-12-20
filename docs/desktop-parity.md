@@ -1,3 +1,5 @@
+[Español](es/desktop-parity.md)
+
 # Opt-in desktop rendering controls
 
 Applications that share a design with another renderer can select explicit

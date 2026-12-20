@@ -1,3 +1,5 @@
+[Español](es/git-hooks.md)
+
 # Git hooks
 
 Install the repository's native Git hooks with Git 2.31+, a POSIX shell and

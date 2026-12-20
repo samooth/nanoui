@@ -1,3 +1,5 @@
+[Español](es/motion-catalog.md)
+
 # Motion presets and reusable effects
 
 `ui.motion.catalog` adds named duration/curve presets over nanoui's existing

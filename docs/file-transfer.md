@@ -1,3 +1,5 @@
+[Español](es/file-transfer.md)
+
 # File selection and transfer across hosts
 
 Choose the entry point based on where the interaction happens. Native

@@ -1,3 +1,5 @@
+[Español](es/accessibility.md)
+
 # Accessibility semantics
 
 NanoUI renders custom views directly on every platform and publishes an

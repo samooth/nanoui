@@ -1,3 +1,5 @@
+[Español](es/roadmap.md)
+
 # nanoui Roadmap
 
 Baseline: **[`v0.15.0`](https://github.com/justrach/nanoui/releases/tag/v0.15.0)** (2026-12-11).

@@ -1,3 +1,5 @@
+[Español](es/linux-pages.md)
+
 # Web pages on Linux
 
 The same pages macOS shows in WKWebView, in WebKitGTK. The public API does not

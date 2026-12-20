@@ -1,3 +1,5 @@
+[Español](es/caret-lifecycle.md)
+
 # Caret lifecycle
 
 A text field keeps its blink phase in its edit state. Input starts a full
