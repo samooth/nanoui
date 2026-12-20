@@ -1,7 +1,8 @@
 //! The renderer as a process of its own: the engine side of the boundary,
 //! in a child, reached by messages over a socket pair. It draws into an
-//! offscreen nanoui frame (no window, no display), and answers the window
-//! with what the page asks (client.Message).
+//! offscreen nanoui frame (no window, no display), answers the window with
+//! what the page asks (client.Message), and takes what it sends back
+//! (client.WindowMessage: navigations, input).
 const std = @import("std");
 const Io = std.Io;
 const nanoui = @import("nanoui");
@@ -19,7 +20,7 @@ const height: f32 = 300;
 pub fn main(gpa: std.mem.Allocator, io: Io, args: []const []const u8) bool {
     if (args.len < 2) return false;
     if (std.mem.eql(u8, args[1], "--renderer-ping")) {
-        ping(gpa, io) catch |e| std.debug.print("renderer ping failed: {t}\n", .{e});
+        ping(gpa, io, if (args.len > 2) args[2] else default_page) catch |e| std.debug.print("renderer ping failed: {t}\n", .{e});
         return true;
     }
     if (std.mem.eql(u8, args[1], "--renderer")) {
@@ -32,15 +33,25 @@ pub fn main(gpa: std.mem.Allocator, io: Io, args: []const []const u8) bool {
     return false;
 }
 
-/// The browser side, for a check: makes a channel, starts this same binary
-/// as a renderer with one end as its stdin, asks it to open a page, and
-/// reads what the page says of it.
-fn ping(gpa: std.mem.Allocator, io: Io) !void {
+/// What the frame has drawn: pixels that aren't white.
+fn drawn(px: []const u8) usize {
+    var n: usize = 0;
+    var at: usize = 0;
+    while (at + 4 <= px.len) : (at += 4) {
+        if (px[at] != 255 or px[at + 1] != 255 or px[at + 2] != 255) n += 1;
+    }
+    return n;
+}
+
+/// The browser side, for a check: makes a channel and a frame, starts this
+/// same binary as a renderer (stdin the channel, stdout the frame), asks it
+/// for a page, then clicks in it, and reads what changed.
+const default_page = "<title>hi</title><input>";
+
+fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     var ends = try transport.Channel.pair(io);
     const exe = try std.process.executablePathAlloc(io, gpa);
     defer gpa.free(exe);
-    // The pixels go through shared memory: the child draws into it, this
-    // side reads it.
     const frame = try shm.Frame.create(width, height);
     defer frame.close();
     var len_buf: [24]u8 = undefined;
@@ -52,8 +63,7 @@ fn ping(gpa: std.mem.Allocator, io: Io) !void {
     });
     ends[0].close();
     var buf: [transport.max_message]u8 = undefined;
-    // No spaces: a data: URL as it is typed keeps them out of the way.
-    const ask = try client.encode(gpa, 1, .{ .navigate = .{ .url = "data:text/html,<title>hi</title><p>drawn" } });
+    const ask = try client.encodeIn(gpa, .{ .navigate = page });
     defer gpa.free(ask);
     try ends[1].send(ask);
     var tries: u32 = 0;
@@ -64,23 +74,40 @@ fn ping(gpa: std.mem.Allocator, io: Io) !void {
         if (!std.mem.eql(u8, got.message.loaded.title, "hi")) return error.BadAnswer;
         break;
     } else return error.NoAnswer;
-    // What the renderer drew, in the shared frame.
-    const epoch = frame.wait(0);
-    const px = frame.pixels();
-    var drawn: usize = 0;
-    var at: usize = 0;
-    while (at + 4 <= px.len) : (at += 4) {
-        if (px[at] != 255 or px[at + 1] != 255 or px[at + 2] != 255) drawn += 1;
+    const first = frame.wait(0);
+    const before = drawn(frame.pixels());
+    std.debug.print("renderer frame: {d}x{d}, epoch {d}, {d} pixels drawn\n", .{ frame.header().width, frame.header().height, first, before });
+    if (before == 0) return error.EmptyFrame;
+
+    // A click on the button turns the page black: input goes one way, the
+    // frame comes back the other.
+    for ([_]client.WindowMessage.PointerKind{ .down, .up }) |kind| {
+        const ev = try client.encodeIn(gpa, .{ .pointer = .{ .kind = kind, .x = 20, .y = 15 } });
+        defer gpa.free(ev);
+        try ends[1].send(ev);
     }
-    std.debug.print("renderer frame: {d}x{d}, epoch {d}, {d} pixels drawn\n", .{ frame.header().width, frame.header().height, epoch, drawn });
-    if (drawn == 0) return error.EmptyFrame;
+    var seen = first;
+    while (seen < first + 2) seen = frame.wait(seen);
+    const after = drawn(frame.pixels());
+    std.debug.print("renderer frame after a click: epoch {d}, {d} pixels drawn\n", .{ seen, after });
+    if (after <= before) return error.InputDidNothing;
+
+    // Typed text, the same way: the focused field draws it.
+    const typed = try client.encodeIn(gpa, .{ .text = "ab" });
+    defer gpa.free(typed);
+    try ends[1].send(typed);
+    seen = frame.wait(seen);
+    const with_text = drawn(frame.pixels());
+    std.debug.print("renderer frame after text: epoch {d}, {d} pixels drawn\n", .{ seen, with_text });
+    if (with_text <= after) return error.TextDidNothing;
+
     ends[1].close();
     const term = try child.wait(io);
     if (term != .exited or term.exited != 0) return error.RendererFailed;
 }
 
 /// The renderer side: its stdin is the channel, its stdout the frame, and
-/// its drawing offscreen.
+/// its drawing offscreen. It frames while it waits, and reads what comes.
 fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     var ch: transport.Channel = .{ .io = io, .fd = std.posix.STDIN_FILENO };
     const frame = try shm.Frame.open(std.posix.STDOUT_FILENO, frame_len);
@@ -93,19 +120,22 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     defer engine.retired.deinit(gpa);
     defer engine.freeRetired();
     defer if (engine.page) |p| p.destroy();
+
     var buf: [transport.max_message]u8 = undefined;
     while (true) {
+        engine.tick();
+        // Its clock goes on (timers, replies) and a message waits for it.
+        nanoui.runFor(0.002);
+        var fds = [_]std.posix.pollfd{.{ .fd = ch.fd, .events = std.posix.POLL.IN, .revents = 0 }};
+        if (try std.posix.poll(&fds, 2) == 0) continue;
         const bytes = ch.recv(&buf) catch return;
-        const msg = client.decode(bytes) catch return;
-        switch (msg.message) {
-            .navigate => |to| engine.load(to.url),
-            else => {},
-        }
+        const msg = client.decodeIn(bytes) catch continue;
+        engine.input(msg);
     }
 }
 
-/// What the renderer keeps: the page it shows and the offscreen frame it
-/// draws into, the window's side being a channel of messages.
+/// What the renderer keeps: the page it shows, the offscreen frame it draws
+/// into and the pixels it shares, the window's side being a channel.
 const Engine = struct {
     gpa: std.mem.Allocator,
     tester: ui.Tester,
@@ -114,10 +144,20 @@ const Engine = struct {
     frame: shm.Frame,
     page: ?*Page = null,
     retired: std.ArrayList(*Page) = .empty,
+    /// Something changed since the last frame was published.
+    dirty: bool = false,
 
     fn view(e: *Engine, c: *ui.Context) void {
         e.freeRetired();
         if (e.page) |p| p.view(c, .{ .x = 0, .y = 0, .w = c.size.w, .h = c.size.h });
+    }
+
+    /// A frame, and if anything changed, its pixels published.
+    fn tick(e: *Engine) void {
+        e.tester.frame();
+        if (!e.dirty) return;
+        e.dirty = false;
+        e.draw();
     }
 
     fn freeRetired(e: *Engine) void {
@@ -135,6 +175,8 @@ const Engine = struct {
     /// What the page asks of its window, kept as messages for the other side.
     fn sent(ctx: *anyopaque, _: *Page, msg: client.Message) void {
         const e: *Engine = @ptrCast(@alignCast(ctx));
+        // It asked to be drawn: the frame after this one publishes.
+        if (msg == .redraw) e.dirty = true;
         const bytes = client.encode(e.gpa, 0, msg) catch return;
         defer e.gpa.free(bytes);
         e.ch.send(bytes) catch {};
@@ -166,12 +208,47 @@ const Engine = struct {
         p.load(url, .{});
         var waited: u32 = 0;
         while (waited < 2000) : (waited += 1) {
-            e.tester.frame();
+            e.tick();
             nanoui.runFor(0.002);
             if (e.page == null or !e.page.?.isLoading()) break;
         }
-        e.tester.frame();
-        e.draw();
+        e.dirty = true;
+        e.tick();
+    }
+
+    /// What the window sent: applied as the input a window would give.
+    fn input(e: *Engine, msg: client.WindowMessage) void {
+        const c = &e.tester.ctx;
+        switch (msg) {
+            .navigate => |url| return e.load(url),
+            // The frame's size is fixed for now.
+            .resize => return,
+            .pointer => |p| {
+                c.input.mouse = .{ .x = p.x, .y = p.y };
+                switch (p.kind) {
+                    .down => {
+                        c.input.click_count = 1;
+                        c.pointerDown();
+                    },
+                    .move => if (!c.input.down) c.updateHot(),
+                    .up => c.pointerUp(),
+                }
+            },
+            .text => |t| c.input.chars = t,
+            .key => |k| c.input.key = switch (k) {
+                .enter => .enter,
+                .backspace => .backspace,
+                .escape => .escape,
+                .tab => .tab,
+                .left => .left,
+                .right => .right,
+                .up => .up,
+                .down => .down,
+            },
+        }
+        e.dirty = true;
+        e.tick();
+        if (msg == .pointer and msg.pointer.kind == .up) c.updateHot();
     }
 
     /// What the frame holds, into shared memory, then published: the

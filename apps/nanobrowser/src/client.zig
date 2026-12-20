@@ -69,6 +69,74 @@ pub const Queue = struct {
     }
 };
 
+/// What the window asks of the renderer, on the same channel, the other way.
+pub const WindowMessage = union(enum) {
+    /// Open this address (a data: URL for HTML) and show it.
+    navigate: []const u8,
+    /// The page's room in the window, in points.
+    resize: struct { w: u32, h: u32 },
+    /// A pointer event at (x, y), in the page's own points.
+    pointer: struct { kind: PointerKind, x: f32, y: f32 },
+    /// Typed text.
+    text: []const u8,
+    /// A named key.
+    key: Key,
+
+    pub const PointerKind = enum(u8) { down, move, up };
+    pub const Key = enum(u8) { enter, backspace, escape, tab, left, right, up, down };
+};
+
+const InTag = enum(u8) { navigate = 0, resize = 1, pointer = 2, text = 3, key = 4 };
+
+/// A window message as bytes: the tag, then what it carries.
+pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    switch (msg) {
+        .navigate => |url| {
+            try out.append(a, @intFromEnum(InTag.navigate));
+            try putString(a, &out, url);
+        },
+        .resize => |r| {
+            try out.append(a, @intFromEnum(InTag.resize));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, r.w)));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, r.h)));
+        },
+        .pointer => |p| {
+            try out.append(a, @intFromEnum(InTag.pointer));
+            try out.append(a, @intFromEnum(p.kind));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, @bitCast(p.x))));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, @bitCast(p.y))));
+        },
+        .text => |t| {
+            try out.append(a, @intFromEnum(InTag.text));
+            try putString(a, &out, t);
+        },
+        .key => |k| {
+            try out.append(a, @intFromEnum(InTag.key));
+            try out.append(a, @intFromEnum(k));
+        },
+    }
+    return out.toOwnedSlice(a);
+}
+
+/// The window message `bytes` hold.
+pub fn decodeIn(bytes: []const u8) DecodeError!WindowMessage {
+    var at: usize = 0;
+    const tag = std.enums.fromInt(InTag, try take(u8, bytes, &at)) orelse return error.BadTag;
+    return switch (tag) {
+        .navigate => .{ .navigate = try takeString(bytes, &at) },
+        .resize => .{ .resize = .{ .w = try take(u32, bytes, &at), .h = try take(u32, bytes, &at) } },
+        .pointer => .{ .pointer = .{
+            .kind = std.enums.fromInt(WindowMessage.PointerKind, try take(u8, bytes, &at)) orelse return error.BadTag,
+            .x = @bitCast(try take(u32, bytes, &at)),
+            .y = @bitCast(try take(u32, bytes, &at)),
+        } },
+        .text => .{ .text = try takeString(bytes, &at) },
+        .key => .{ .key = std.enums.fromInt(WindowMessage.Key, try take(u8, bytes, &at)) orelse return error.BadTag },
+    };
+}
+
 const testing = std.testing;
 
 test "messages keep their order and their data after the sender's is gone" {
@@ -229,4 +297,36 @@ test "a truncated or unknown message is refused, not read past" {
     try testing.expectError(error.BadTag, decode(&.{ 0, 0, 0, 1, 99 }));
     // A string longer than what came.
     try testing.expectError(error.Truncated, decode(&.{ 0, 0, 0, 1, 2, 0, 0, 0, 9, 'a' }));
+}
+
+test "a window message encodes and decodes as it was" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cases = [_]WindowMessage{
+        .{ .navigate = "https://example.com/" },
+        .{ .resize = .{ .w = 400, .h = 300 } },
+        .{ .pointer = .{ .kind = .down, .x = 12.5, .y = -3 } },
+        .{ .pointer = .{ .kind = .up, .x = 0, .y = 7 } },
+        .{ .text = "hola \u{f1}" },
+        .{ .key = .enter },
+        .{ .key = .backspace },
+    };
+    for (cases) |msg| {
+        const got = try decodeIn(try encodeIn(a, msg));
+        try testing.expectEqual(std.meta.activeTag(msg), std.meta.activeTag(got));
+        switch (msg) {
+            .pointer => |p| {
+                try testing.expectEqual(p.kind, got.pointer.kind);
+                try testing.expectEqual(p.x, got.pointer.x);
+                try testing.expectEqual(p.y, got.pointer.y);
+            },
+            .text => |t| try testing.expectEqualStrings(t, got.text),
+            .navigate => |u| try testing.expectEqualStrings(u, got.navigate),
+            .resize => |r| try testing.expectEqual(r.w, got.resize.w),
+            .key => |k| try testing.expectEqual(k, got.key),
+        }
+    }
+    try testing.expectError(error.Truncated, decodeIn(&.{ 1, 0 }));
+    try testing.expectError(error.BadTag, decodeIn(&.{9}));
 }
