@@ -17,7 +17,9 @@ pub const Channel = struct {
     pub fn pair(io: std.Io) ![2]Channel {
         if (comptime builtin.os.tag == .windows) return error.Unsupported;
         var fds: [2]std.posix.fd_t = undefined;
-        const rc = std.c.socketpair(@intCast(std.posix.AF.UNIX), @intCast(std.posix.SOCK.STREAM), 0, &fds);
+        // Close-on-exec: a child gets only what it is given (its stdin),
+        // never the other end, which would keep the channel open forever.
+        const rc = std.c.socketpair(@intCast(std.posix.AF.UNIX), @intCast(std.posix.SOCK.STREAM | std.posix.SOCK.CLOEXEC), 0, &fds);
         if (std.posix.errno(rc) != .SUCCESS) return error.PairFailed;
         return .{ .{ .io = io, .fd = fds[0] }, .{ .io = io, .fd = fds[1] } };
     }

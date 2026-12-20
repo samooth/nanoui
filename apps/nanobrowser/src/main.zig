@@ -16,6 +16,9 @@ pub const std_options: std.Options = .{ .log_level = .warn };
 
 pub fn main(init: std.process.Init) !void {
     web.setLogging(init.environ_map.get("NANOBROWSER_LOG") != null);
+    const argv = try init.minimal.args.toSlice(init.arena.allocator());
+    // A renderer is another process's engine: no window, no display.
+    if (@import("renderer_process.zig").main(init.gpa, init.io, argv)) return;
     const app = try nanoui.App.create(init, .{ .name = "nanobrowser" });
     defer app.destroy();
     var browser: Browser = .{ .gpa = app.gpa, .inbox = .init(app.gpa) };
@@ -36,7 +39,7 @@ pub fn main(init: std.process.Init) !void {
     });
     browser.window = window;
 
-    for (try init.minimal.args.toSlice(init.arena.allocator()), 0..) |arg, i| {
+    for (argv, 0..) |arg, i| {
         if (i == 0 or std.mem.startsWith(u8, arg, "--")) continue;
         const url = (try address.parse(app.gpa, arg)) orelse continue;
         defer app.gpa.free(url);
