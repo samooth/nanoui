@@ -8,6 +8,9 @@
 
 - **Byte mode**, versions 1 to 40, all four error levels (L, M, Q, H): the
   smallest symbol that holds the text is chosen.
+- **UTF-8 is declared** (ECI 26) when the text is not ASCII, so a reader shows
+  "contraseña" as written instead of reading its bytes as Latin-1. It costs
+  twelve bits, so `capacity` (which counts them not) is an ASCII figure.
 - Every part of the spec: the data and its terminator and padding,
   Reed-Solomon error correction over GF(2^8) with the blocks interleaved,
   finder, separator, timing and alignment patterns, the format and version

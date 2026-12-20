@@ -80,12 +80,13 @@ fn dataCodewords(version: u8, level: Level) usize {
     return n;
 }
 
-/// The smallest version that holds `len` bytes at `level`.
-fn smallestVersion(len: usize, level: Level) ?u8 {
+/// The smallest version that holds a mode indicator, `payload` bits after the
+/// count indicator, at `level`.
+fn smallestVersion(payload: usize, level: Level) ?u8 {
     var v: u8 = 1;
     while (v <= 40) : (v += 1) {
         const count_bits: usize = if (v < 10) 8 else 16;
-        if (4 + count_bits + 8 * len <= dataCodewords(v, level) * 8) return v;
+        if (4 + count_bits + payload <= dataCodewords(v, level) * 8) return v;
     }
     return null;
 }
@@ -138,12 +139,21 @@ const Symbol = struct {
 };
 
 fn placed(text: []const u8, level: Level) Error!Symbol {
-    const version = smallestVersion(text.len, level) orelse return error.TooLong;
+    // Not ASCII: say the bytes are UTF-8 (ECI 26), twelve bits before the
+    // segment, so a reader shows them as written and not as Latin-1.
+    const eci = for (text) |ch| {
+        if (ch >= 0x80) break true;
+    } else false;
+    const version = smallestVersion(8 * text.len + (if (eci) @as(usize, 12) else 0), level) orelse return error.TooLong;
 
     // The data, a bit at a time.
     const data_len = dataCodewords(version, level);
     var data: [largest.data]u8 = @splat(0);
     var bits: usize = 0;
+    if (eci) {
+        put(&data, &bits, 0b0111, 4);
+        put(&data, &bits, 26, 8);
+    }
     put(&data, &bits, 0b0100, 4);
     put(&data, &bits, @intCast(text.len), if (version < 10) 8 else 16);
     for (text) |ch| put(&data, &bits, ch, 8);
@@ -543,9 +553,12 @@ test "the most one symbol holds" {
 }
 
 test "the smallest version that holds it" {
-    try testing.expectEqual(@as(?u8, 1), smallestVersion(17, .l));
-    try testing.expectEqual(@as(?u8, 2), smallestVersion(18, .l));
-    try testing.expectEqual(@as(?u8, null), smallestVersion(2954, .l));
+    try testing.expectEqual(@as(?u8, 1), smallestVersion(17 * 8, .l));
+    try testing.expectEqual(@as(?u8, 2), smallestVersion(18 * 8, .l));
+    try testing.expectEqual(@as(?u8, null), smallestVersion(2954 * 8, .l));
+    // An ECI marker costs twelve bits: one byte less fits version 1.
+    try testing.expectEqual(@as(?u8, 1), smallestVersion(17 * 8, .l));
+    try testing.expectEqual(@as(?u8, 2), smallestVersion(17 * 8 + 12, .l));
 }
 
 test "a version 1 symbol is the reference's" {
@@ -623,3 +636,4 @@ test "the mask is the one that scores least" {
     }
     try testing.expectEqual(best, penalty(&m));
 }
+
