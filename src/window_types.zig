@@ -472,6 +472,17 @@ pub fn Options(comptime Window: type) type {
         /// menu. For a sidebar or a utility window that belongs to another
         /// application.
         skip_taskbar: bool = false,
+        /// Keeps what the window shows out of screenshots and screen
+        /// recordings, where the system can. Android: `FLAG_SECURE`, which
+        /// also blanks the recents thumbnail (it is the activity's flag, so
+        /// it stays for the app's life once set). Windows:
+        /// `SetWindowDisplayAffinity` with `WDA_EXCLUDEFROMCAPTURE`, so a
+        /// capture shows nothing of it. macOS: the window's `sharingType` is
+        /// none, which leaves it out of window captures (a recording of the
+        /// whole screen may still show what the compositor draws). iOS has no
+        /// way to prevent a capture; Linux has no guarantee (X11 and a
+        /// compositor can capture anything), so do not rely on it there.
+        secure: bool = false,
         /// Native UI, macOS: the drawable's share of the display's pixels,
         /// each way, from 0.25 to 1. Below 1 the view is drawn with fewer
         /// pixels and the system scales it up as it shows it: less for the

@@ -81,6 +81,11 @@ pub extern "user32" fn DestroyWindow(hwnd: HWND) callconv(.winapi) BOOL;
 pub extern "user32" fn ShowWindow(hwnd: HWND, cmd: i32) callconv(.winapi) BOOL;
 pub extern "user32" fn IsWindowVisible(hwnd: HWND) callconv(.winapi) BOOL;
 pub extern "user32" fn IsZoomed(hwnd: HWND) callconv(.winapi) BOOL;
+/// Captures of the window: nothing of it (Windows 10 2004 and later).
+pub const WDA_EXCLUDEFROMCAPTURE: u32 = 0x00000011;
+/// Captures of the window: it shows black.
+pub const WDA_MONITOR: u32 = 0x00000001;
+pub extern "user32" fn SetWindowDisplayAffinity(hwnd: HWND, affinity: u32) callconv(.winapi) BOOL;
 /// A minimized window: its client area is the icon's, and nothing of it shows.
 pub extern "user32" fn IsIconic(hwnd: HWND) callconv(.winapi) BOOL;
 pub extern "user32" fn SetForegroundWindow(hwnd: HWND) callconv(.winapi) BOOL;

@@ -180,6 +180,9 @@ pub const Window = struct {
         if (options.always_on_top) ex |= w.WS_EX_TOPMOST;
         const hwnd = w.CreateWindowExW(ex, class_name, w.wide(&title, options.title), style, w.CW_USEDEFAULT, w.CW_USEDEFAULT, 100, 100, null, null, inst, null) orelse return error.CreateWindow;
         self.hwnd = hwnd;
+        // What it shows stays out of captures (Windows 10 2004 and later;
+        // older systems show it black instead).
+        if (options.secure) _ = w.SetWindowDisplayAffinity(hwnd, w.WDA_EXCLUDEFROMCAPTURE);
         // The title bar matches the theme before the window is first shown; a
         // surface keeps it matching the theme each frame is drawn with.
         self.setTitleBarDark(if (options.theme) |t| t.dark else @import("desktop.zig").isDark());

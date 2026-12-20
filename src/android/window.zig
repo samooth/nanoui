@@ -10,6 +10,7 @@ const Surface = @import("surface.zig").Surface;
 const window_types = @import("../window_types.zig");
 const page_request = @import("../page_request.zig");
 const ui = @import("../ui/ui.zig");
+const jni = @import("jni.zig");
 
 pub const Asset = window_types.Asset;
 pub const PageOptions = window_types.PageOptions;
@@ -82,8 +83,22 @@ pub const Window = struct {
         self.setTitle(options.title);
         // Headless (a snapshot): the view alone, drawn by the Tester.
         if (app.headless) return self;
+        if (options.secure) setSecure();
         self.surface = try Surface.create(self, view, options.theme, options.full_bleed);
         return self;
+    }
+
+    /// Keeps what the window shows out of screenshots, screen recordings and
+    /// the recents thumbnail: WindowManager.LayoutParams.FLAG_SECURE on the
+    /// activity's window, so it is the app's while it runs.
+    fn setSecure() void {
+        const activity = @import("activity.zig");
+        const env = activity.env orelse return;
+        const act = activity.activity orelse return;
+        const pool = jni.Frame.push(env, 8);
+        defer pool.pop();
+        const window = jni.call(env, act.clazz, "getWindow", "()Landroid/view/Window;", &.{}) orelse return;
+        _ = jni.call(env, window, "addFlags", "(I)V", &.{jni.int(0x2000)});
     }
 
     /// Off the screen, its owner told, and freed.

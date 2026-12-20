@@ -115,6 +115,8 @@ pub const Window = struct {
         if (options.skip_taskbar) behavior |= 1 << 6; // IgnoresCycle
         if (behavior != 0) objc.msg(void, nswindow, "setCollectionBehavior:", .{behavior});
         if (options.skip_taskbar) objc.msg(void, nswindow, "setExcludedFromWindowsMenu:", .{objc.YES});
+        // NSWindowSharingNone: a capture of the window shows nothing of it.
+        if (options.secure) objc.msg(void, nswindow, "setSharingType:", .{@as(objc.NSUInteger, 0)});
         objc.msg(void, nswindow, "setReleasedWhenClosed:", .{objc.NO});
         objc.msg(void, nswindow, "setTitle:", .{objc.nsString(options.title)});
         objc.msg(void, nswindow, "setContentMinSize:", .{objc.CGSize{ .width = options.min_width, .height = options.min_height }});
