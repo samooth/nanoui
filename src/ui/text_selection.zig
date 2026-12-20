@@ -394,3 +394,12 @@ test "word boundaries agree for a numeral with a prepended character" {
     try std.testing.expectEqual(@as(usize, 0), previousWord(text, number.len));
     try std.testing.expectEqual([2]usize{ 0, number.len }, wordRange(text, 0));
 }
+
+pub fn prevBoundary(s: []const u8, i: usize) usize {
+    const at = @min(s.len, i);
+    return if (at == 0) 0 else graphemeRange(s, at - 1)[0];
+}
+
+pub fn nextBoundary(s: []const u8, i: usize) usize {
+    return graphemeRange(s, i)[1];
+}

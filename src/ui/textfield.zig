@@ -82,14 +82,8 @@ pub const TextBuffer = struct {
 const graphemeRange = @import("text_selection.zig").graphemeRange;
 const backspaceStart = @import("text_selection.zig").backspaceStart;
 
-pub fn prevBoundary(s: []const u8, i: usize) usize {
-    const at = @min(s.len, i);
-    return if (at == 0) 0 else graphemeRange(s, at - 1)[0];
-}
-
-pub fn nextBoundary(s: []const u8, i: usize) usize {
-    return graphemeRange(s, i)[1];
-}
+pub const prevBoundary = @import("text_selection.zig").prevBoundary;
+pub const nextBoundary = @import("text_selection.zig").nextBoundary;
 
 const textedit = @import("textedit.zig");
 const prevWord = textedit.prevWord;
@@ -196,13 +190,12 @@ pub fn apply(buffer: *TextBuffer, e: *EditState, op: ctx_mod.TextOp, opts: Optio
     switch (op) {
         .insert => |t_in| {
             var fbuf: [1024]u8 = undefined;
-            const given = if (opts.filter) |f| filtered(f, t_in, &fbuf) else t_in;
-            // A single-line field holds no line breaks: one is Return, which
-            // submits. (An input method's Return comes as text, not a key.)
-            const t = if (opts.multiline) given else blk: {
-                const end = std.mem.indexOfAny(u8, given, "\r\n") orelse break :blk given;
+            var t = if (opts.filter) |f| filtered(f, t_in, &fbuf) else t_in;
+            // One line keeps no line break: it is Return, and submits (an
+            // input method's Return comes as text, not a key).
+            if (!opts.multiline) if (std.mem.indexOfAny(u8, t, "\r\n")) |end| {
                 result.submitted = true;
-                break :blk given[0..end];
+                t = t[0..end];
             };
             if (t.len == 0 and t_in.len > 0 and e.marked == null) return;
             const range = e.marked orelse .{ lo, hi };

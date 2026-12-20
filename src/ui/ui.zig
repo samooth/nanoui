@@ -399,6 +399,7 @@ test {
     _ = @import("textfield_tests.zig");
     _ = @import("tests_frame_part.zig");
     _ = @import("tests.zig");
+    _ = @import("qr_tests.zig");
     _ = @import("tests_grow.zig");
     _ = @import("tests_keymap.zig");
     _ = @import("tests_multiline.zig");
