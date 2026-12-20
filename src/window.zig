@@ -49,6 +49,9 @@ pub const Window = struct {
     pub const Timer = @import("apple_window_timer.zig").Timer;
     pub const after = @import("apple_window_timer.zig").after;
 
+    /// `Options.secure`: what it shows is kept out of captures where the
+    /// system can. A headless snapshot of it is refused unless asked twice.
+    secure: bool = false,
     app: *App,
     nswindow: objc.Object,
     delegate: objc.Object,
@@ -130,7 +133,7 @@ pub const Window = struct {
         objc.setZig(delegate, self);
         objc.msg(void, nswindow, "setDelegate:", .{delegate});
 
-        self.* = .{
+        self.* = .{ .secure = options.secure,
             .app = app,
             .nswindow = nswindow,
             .delegate = delegate,

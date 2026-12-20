@@ -41,6 +41,9 @@ pub const Window = struct {
     pub const Timer = @import("window_timer.zig").Timer;
     pub const after = @import("window_timer.zig").after;
 
+    /// `Options.secure`: what it shows is kept out of captures where the
+    /// system can. A headless snapshot of it is refused unless asked twice.
+    secure: bool = false,
     app: *App,
     surface: ?*Surface = null,
     view: ui.View,
@@ -68,7 +71,7 @@ pub const Window = struct {
         };
         const self = try app.gpa.create(Window);
         errdefer app.gpa.destroy(self);
-        self.* = .{
+        self.* = .{ .secure = options.secure,
             .app = app,
             .view = view,
             .theme = options.theme,

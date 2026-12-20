@@ -21,6 +21,8 @@ const platform = @import("platform.zig");
 pub const Flags = struct {
     generate_dir: ?[]const u8 = null,
     snapshot: ?[]const u8 = null,
+    /// A headless snapshot of a secure window: only when asked twice.
+    snapshot_insecure: bool = false,
     script: []const u8 = "",
     dark: bool = false,
     hidden: bool = false,
@@ -40,6 +42,7 @@ pub const Flags = struct {
         for (args) |arg| {
             if (value(arg, "--nanoui-generate=")) |v| f.generate_dir = try arena.dupe(u8, v);
             if (value(arg, "--nanoui-snapshot=")) |v| f.snapshot = try arena.dupe(u8, v);
+            if (std.mem.eql(u8, arg, "--nanoui-snapshot-insecure")) f.snapshot_insecure = true;
             if (value(arg, "--nanoui-script=")) |v| f.script = try arena.dupe(u8, v);
             if (value(arg, "--nanoui-eval=")) |v| {
                 f.eval = try arena.dupe(u8, v);
@@ -66,6 +69,12 @@ pub const Flags = struct {
 pub fn snapshot(app: anytype, path: []const u8) !void {
     for (app.windows.items) |w| {
         const s = w.nativeView() orelse continue;
+        // A secure window's pixels are the secret itself: not into a PNG
+        // unless the flag says so twice.
+        if (w.secure and !app.flags.snapshot_insecure) {
+            std.debug.print("nanoui: a secure window is not captured (--nanoui-snapshot-insecure to anyway)\n", .{});
+            return error.SecureWindow;
+        }
         // The Tester draws the view from here. The hidden window's own frames would
         // draw it too, with a context of their own: a view that keeps state per window
         // (which field has the keys) would have two contexts undoing each other.

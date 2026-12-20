@@ -16,6 +16,10 @@ out of screenshots and screen recordings:
 So on Linux and iOS it is a request the app must still be careful about,
 and on every platform it protects the pixels, not the app's own outputs.
 
+A headless snapshot (`--nanoui-snapshot`) of a secure window is refused:
+it would write the very pixels the window keeps out of captures. Pass
+`--nanoui-snapshot-insecure` to take one anyway (a developer asking twice).
+
 ## The other ways out
 
 A password field is redacted along all of these, as checked:

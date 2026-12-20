@@ -49,6 +49,9 @@ pub const Window = struct {
     pub const Timer = @import("../apple_window_timer.zig").Timer;
     pub const after = @import("../apple_window_timer.zig").after;
 
+    /// `Options.secure`: what it shows is kept out of captures where the
+    /// system can. A headless snapshot of it is refused unless asked twice.
+    secure: bool = false,
     app: *App,
     /// Made once UIKit runs (`realize`): before, the window is its options.
     controller: ?objc.Object = null,
@@ -83,7 +86,7 @@ pub const Window = struct {
 
     pub fn create(app: *App, options: Options) !*Window {
         const self = try app.gpa.create(Window);
-        self.* = .{
+        self.* = .{ .secure = options.secure,
             .app = app,
             .view = if (options.content == .view) options.content.view else null,
             .page_options = if (options.content == .page) options.content.page else null,

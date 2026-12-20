@@ -66,6 +66,9 @@ pub const Window = struct {
     pub const Timer = @import("window_timer.zig").Timer;
     pub const after = @import("window_timer.zig").after;
 
+    /// `Options.secure`: what it shows is kept out of captures where the
+    /// system can. A headless snapshot of it is refused unless asked twice.
+    secure: bool = false,
     app: *App,
     main_thread: ?std.Thread.Id = null,
     /// Null when headless (snapshots).
@@ -136,7 +139,7 @@ pub const Window = struct {
     pub fn create(app: *App, options: Options) !*Window {
         const self = try app.gpa.create(Window);
         errdefer app.gpa.destroy(self);
-        self.* = .{ .app = app, .main_thread = std.Thread.getCurrentId(), .title_bar = options.title_bar, .on_close = options.on_close, .should_close = options.should_close, .on_resize = options.on_resize, .on_key = options.on_key, .on_fullscreen = options.on_fullscreen, .width = options.width, .height = options.height, .theme = options.theme, .min_width = options.min_width, .min_height = options.min_height, .opacity = options.opacity, .transparent = options.transparent and !options.decorations and !@import("backdrop.zig").effective(options.backdrop).isMaterial(), .decorations = options.decorations, .backdrop = @import("backdrop.zig").effective(options.backdrop), .backdrop_tint = options.backdrop_tint };
+        self.* = .{ .secure = options.secure, .app = app, .main_thread = std.Thread.getCurrentId(), .title_bar = options.title_bar, .on_close = options.on_close, .should_close = options.should_close, .on_resize = options.on_resize, .on_key = options.on_key, .on_fullscreen = options.on_fullscreen, .width = options.width, .height = options.height, .theme = options.theme, .min_width = options.min_width, .min_height = options.min_height, .opacity = options.opacity, .transparent = options.transparent and !options.decorations and !@import("backdrop.zig").effective(options.backdrop).isMaterial(), .decorations = options.decorations, .backdrop = @import("backdrop.zig").effective(options.backdrop), .backdrop_tint = options.backdrop_tint };
         // A page is made once the window it fills exists, below.
         var page_options: ?PageOptions = null;
         switch (options.content) {
@@ -180,9 +183,12 @@ pub const Window = struct {
         if (options.always_on_top) ex |= w.WS_EX_TOPMOST;
         const hwnd = w.CreateWindowExW(ex, class_name, w.wide(&title, options.title), style, w.CW_USEDEFAULT, w.CW_USEDEFAULT, 100, 100, null, null, inst, null) orelse return error.CreateWindow;
         self.hwnd = hwnd;
-        // What it shows stays out of captures (Windows 10 2004 and later;
-        // older systems show it black instead).
-        if (options.secure) _ = w.SetWindowDisplayAffinity(hwnd, w.WDA_EXCLUDEFROMCAPTURE);
+        // What it shows stays out of captures. Windows 10 2004 and later
+        // leaves it out; older systems show it black instead.
+        if (options.secure) {
+            if (w.SetWindowDisplayAffinity(hwnd, w.WDA_EXCLUDEFROMCAPTURE) == 0)
+                _ = w.SetWindowDisplayAffinity(hwnd, w.WDA_MONITOR);
+        }
         // The title bar matches the theme before the window is first shown; a
         // surface keeps it matching the theme each frame is drawn with.
         self.setTitleBarDark(if (options.theme) |t| t.dark else @import("desktop.zig").isDark());

@@ -42,6 +42,9 @@ pub const Window = struct {
     pub const Timer = @import("window_timer.zig").Timer;
     pub const after = @import("window_timer.zig").after;
 
+    /// `Options.secure`: what it shows is kept out of captures where the
+    /// system can. A headless snapshot of it is refused unless asked twice.
+    secure: bool = false,
     app: *App,
     main_thread: ?std.Thread.Id = null,
     /// Null when headless (snapshots without a display).
@@ -70,7 +73,7 @@ pub const Window = struct {
         const g = &gtk.api;
         const self = try app.gpa.create(Window);
         errdefer app.gpa.destroy(self);
-        self.* = .{ .app = app, .main_thread = std.Thread.getCurrentId(), .gtkwindow = null, .title_bar = options.title_bar, .on_close = options.on_close, .should_close = options.should_close, .width = options.width, .height = options.height, .theme = options.theme };
+        self.* = .{ .secure = options.secure, .app = app, .main_thread = std.Thread.getCurrentId(), .gtkwindow = null, .title_bar = options.title_bar, .on_close = options.on_close, .should_close = options.should_close, .width = options.width, .height = options.height, .theme = options.theme };
         var page_options: ?PageOptions = null;
         switch (options.content) {
             .page => |p| page_options = p,
