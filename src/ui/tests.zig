@@ -580,3 +580,35 @@ test "a double click is two clicks, the second a double click" {
 test {
     _ = @import("tests_scroll_box.zig");
 }
+
+test "a QR draws a box for each run of dark modules" {
+    const View = struct {
+        fn view(_: *@This(), c: *ui.Context) void {
+            ui.qr(c, "hello", .{ .size = 84, .level = .l });
+        }
+    };
+    var v: View = .{};
+    var t: ui.Tester = undefined;
+    try t.init(testing.allocator, .init(&v, View.view), .{});
+    defer t.deinit();
+    t.settle(1);
+    const m = try @import("qr.zig").encode("hello", .l);
+    var runs: usize = 0;
+    for (0..m.size) |y| {
+        var x: usize = 0;
+        while (x < m.size) {
+            if (!m.dark(x, y)) {
+                x += 1;
+                continue;
+            }
+            runs += 1;
+            while (x < m.size and m.dark(x, y)) x += 1;
+        }
+    }
+    // The root's own background is not a module.
+    var boxes: usize = 0;
+    for (t.ctx.nodes.items[1..]) |node| {
+        if (node.style.background != null) boxes += 1;
+    }
+    try testing.expectEqual(runs, boxes);
+}
