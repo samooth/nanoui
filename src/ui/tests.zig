@@ -581,10 +581,10 @@ test {
     _ = @import("tests_scroll_box.zig");
 }
 
-test "a QR draws a box for each run of dark modules" {
+test "a QR draws its dark modules as merged boxes" {
     const View = struct {
         fn view(_: *@This(), c: *ui.Context) void {
-            ui.qr(c, "hello", .{ .size = 84, .level = .l });
+            _ = ui.qr(c, "hello", .{ .size = 84, .level = .l });
         }
     };
     var v: View = .{};
@@ -593,22 +593,21 @@ test "a QR draws a box for each run of dark modules" {
     defer t.deinit();
     t.settle(1);
     const m = try @import("qr.zig").encode("hello", .l);
-    var runs: usize = 0;
+    var dark: usize = 0;
     for (0..m.size) |y| {
-        var x: usize = 0;
-        while (x < m.size) {
-            if (!m.dark(x, y)) {
-                x += 1;
-                continue;
-            }
-            runs += 1;
-            while (x < m.size and m.dark(x, y)) x += 1;
-        }
+        for (0..m.size) |x| dark += @intFromBool(m.dark(x, y));
     }
-    // The root's own background is not a module.
+    const n: usize = m.size + 8;
+    const scale: f32 = @max(1, @floor(84 / @as(f32, @floatFromInt(n))));
+    var area: f32 = 0;
     var boxes: usize = 0;
     for (t.ctx.nodes.items[1..]) |node| {
-        if (node.style.background != null) boxes += 1;
+        if (node.style.background == null) continue;
+        boxes += 1;
+        area += node.rect.w * node.rect.h;
     }
-    try testing.expectEqual(runs, boxes);
+    // The sheet, and each dark module covered exactly once.
+    try testing.expectApproxEqAbs(@as(f32, @floatFromInt(n * n)) * scale * scale, area - @as(f32, @floatFromInt(dark)) * scale * scale, 0.01);
+    // Merged into rectangles, not one box a module.
+    try testing.expect(boxes - 1 < dark);
 }

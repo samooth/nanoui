@@ -68,6 +68,12 @@ fn groups(version: u8, level: Level) []const tables.Group {
     return tables.blocks[version - 1][@backingInt(level)];
 }
 
+/// The most bytes one symbol holds at `level`: version 40, byte mode.
+pub fn capacity(level: Level) usize {
+    // Version 40's count indicator is 16 bits.
+    return (dataCodewords(40, level) * 8 - 4 - 16) / 8;
+}
+
 fn dataCodewords(version: u8, level: Level) usize {
     var n: usize = 0;
     for (groups(version, level)) |g| n += g.count * g.data;
@@ -86,23 +92,53 @@ fn smallestVersion(len: usize, level: Level) ?u8 {
 
 /// The matrix of `text` at `level`, the mask that scores best.
 pub fn encode(text: []const u8, level: Level) Error!Matrix {
-    var best: ?Matrix = null;
+    const sym = try placed(text, level);
+    var best: Matrix = undefined;
     var best_score: usize = std.math.maxInt(usize);
     for (0..8) |mask| {
-        const m = try encodeMask(text, level, @intCast(mask));
+        var m: Matrix = undefined;
+        sym.masked(@intCast(mask), level, &m);
         const score = penalty(&m);
         if (score < best_score) {
             best_score = score;
             best = m;
         }
     }
-    return best.?;
+    return best;
 }
 
 /// The matrix of `text` at `level` with `mask`, as the spec names them.
 pub fn encodeMask(text: []const u8, level: Level, mask: u3) Error!Matrix {
+    const sym = try placed(text, level);
+    var m: Matrix = undefined;
+    sym.masked(mask, level, &m);
+    return m;
+}
+
+/// A symbol with its function patterns and its data, unmasked: what each of
+/// the eight masks is scored on.
+const Symbol = struct {
+    m: Matrix,
+    reserved: Reserved,
+
+    /// `out` is `s` with `mask` over its data modules, and the format (and
+    /// version) information for it: the mask never touches those.
+    fn masked(s: *const Symbol, mask: u3, level: Level, out: *Matrix) void {
+        out.* = s.m;
+        const n: usize = out.size;
+        for (0..n) |y| {
+            for (0..n) |x| {
+                if (isMarked(&s.reserved, out.size, x, y)) continue;
+                if (maskedAt(mask, x, y)) out.set(x, y, !out.dark(x, y));
+            }
+        }
+        writeFormat(out, level, mask);
+        if (out.version >= 7) writeVersion(out);
+    }
+};
+
+fn placed(text: []const u8, level: Level) Error!Symbol {
     const version = smallestVersion(text.len, level) orelse return error.TooLong;
-    var m: Matrix = .{ .version = version, .size = version * 4 + 17 };
 
     // The data, a bit at a time.
     const data_len = dataCodewords(version, level);
@@ -168,8 +204,13 @@ pub fn encodeMask(text: []const u8, level: Level, mask: u3) Error!Matrix {
         }
     }
 
-    place(&m, stream[0..at], level, mask);
-    return m;
+    var sym: Symbol = .{
+        .m = .{ .version = version, .size = version * 4 + 17 },
+        .reserved = @splat(0),
+    };
+    functionPatterns(&sym);
+    dataModules(&sym, stream[0..at]);
+    return sym;
 }
 
 fn put(buf: []u8, at: *usize, value: u32, n: u5) void {
@@ -253,9 +294,11 @@ fn isMarked(res: *const Reserved, size: u8, x: usize, y: usize) bool {
     return res[i / 8] & (@as(u8, 1) << @intCast(i % 8)) != 0;
 }
 
-fn place(m: *Matrix, data: []const u8, level: Level, mask: u3) void {
+fn functionPatterns(s: *Symbol) void {
+    const m = &s.m;
+    const reserved = &s.reserved;
+
     const n: usize = m.size;
-    var reserved: Reserved = @splat(0);
 
     // The three finders: a 7x7 eye, and its separator, one module around.
     const corners = [_][2]isize{ .{ 0, 0 }, .{ @intCast(n - 7), 0 }, .{ 0, @intCast(n - 7) } };
@@ -267,7 +310,7 @@ fn place(m: *Matrix, data: []const u8, level: Level, mask: u3) void {
                 if (x < 0 or y < 0 or x >= n or y >= n) continue;
                 const ux: usize = @intCast(x);
                 const uy: usize = @intCast(y);
-                marked(&reserved, m.size, ux, uy, true);
+                marked(reserved, m.size, ux, uy, true);
                 if (dx == 0 or dy == 0 or dx == 8 or dy == 8) {
                     m.set(ux, uy, false);
                 } else {
@@ -280,13 +323,13 @@ fn place(m: *Matrix, data: []const u8, level: Level, mask: u3) void {
 
     // Timing: the sixth row and column, dark on even modules.
     for (0..n) |k| {
-        if (!isMarked(&reserved, m.size, k, 6)) {
+        if (!isMarked(reserved, m.size, k, 6)) {
             m.set(k, 6, k % 2 == 0);
-            marked(&reserved, m.size, k, 6, true);
+            marked(reserved, m.size, k, 6, true);
         }
-        if (!isMarked(&reserved, m.size, 6, k)) {
+        if (!isMarked(reserved, m.size, 6, k)) {
             m.set(6, k, k % 2 == 0);
-            marked(&reserved, m.size, 6, k, true);
+            marked(reserved, m.size, 6, k, true);
         }
     }
 
@@ -299,7 +342,7 @@ fn place(m: *Matrix, data: []const u8, level: Level, mask: u3) void {
                 for (0..5) |dx| {
                     const x = cx - 2 + dx;
                     const y = cy - 2 + dy;
-                    marked(&reserved, m.size, x, y, true);
+                    marked(reserved, m.size, x, y, true);
                     const d = @max(@abs(@as(isize, @intCast(dx)) - 2), @abs(@as(isize, @intCast(dy)) - 2));
                     m.set(x, y, d != 1);
                 }
@@ -310,24 +353,30 @@ fn place(m: *Matrix, data: []const u8, level: Level, mask: u3) void {
     // Room for the format information, the dark module, and the version's.
     for (0..9) |k| {
         if (k == 6) continue;
-        marked(&reserved, m.size, 8, k, true);
-        marked(&reserved, m.size, k, 8, true);
+        marked(reserved, m.size, 8, k, true);
+        marked(reserved, m.size, k, 8, true);
     }
     for (0..8) |k| {
-        marked(&reserved, m.size, n - 1 - k, 8, true);
-        marked(&reserved, m.size, 8, n - 1 - k, true);
+        marked(reserved, m.size, n - 1 - k, 8, true);
+        marked(reserved, m.size, 8, n - 1 - k, true);
     }
     m.set(8, n - 8, true);
-    marked(&reserved, m.size, 8, n - 8, true);
+    marked(reserved, m.size, 8, n - 8, true);
     if (m.version >= 7) {
         for (0..6) |k| {
             for (0..3) |j| {
-                marked(&reserved, m.size, n - 11 + j, k, true);
-                marked(&reserved, m.size, k, n - 11 + j, true);
+                marked(reserved, m.size, n - 11 + j, k, true);
+                marked(reserved, m.size, k, n - 11 + j, true);
             }
         }
     }
 
+}
+
+fn dataModules(s: *Symbol, data: []const u8) void {
+    const m = &s.m;
+    const reserved = &s.reserved;
+    const n: usize = m.size;
     // The data: the zigzag from the bottom right, two columns at a time.
     var i: usize = 0;
     var right: isize = @as(isize, @intCast(n)) - 1;
@@ -338,25 +387,16 @@ fn place(m: *Matrix, data: []const u8, level: Level, mask: u3) void {
                 const x: usize = @intCast(right - @as(isize, @intCast(j)));
                 const upward = ((right + 1) & 2) == 0;
                 const y = if (upward) n - 1 - vert else vert;
-                if (isMarked(&reserved, m.size, x, y)) continue;
+                if (isMarked(reserved, m.size, x, y)) continue;
                 m.set(x, y, if (i < data.len * 8) data[i / 8] & (@as(u8, 1) << @intCast(7 - i % 8)) != 0 else false);
                 i += 1;
             }
         }
     }
 
-    // The data masks, the format never: it is written last, for the mask.
-    for (0..n) |y| {
-        for (0..n) |x| {
-            if (isMarked(&reserved, m.size, x, y)) continue;
-            if (masked(mask, x, y)) m.set(x, y, !m.dark(x, y));
-        }
-    }
-    writeFormat(m, level, mask);
-    if (m.version >= 7) writeVersion(m);
 }
 
-fn masked(mask: u3, x: usize, y: usize) bool {
+fn maskedAt(mask: u3, x: usize, y: usize) bool {
     return switch (mask) {
         0 => (x + y) % 2 == 0,
         1 => y % 2 == 0,
@@ -493,6 +533,15 @@ fn grid(a: std.mem.Allocator, m: *const Matrix) ![]u8 {
     return out.toOwnedSlice(a);
 }
 
+test "the most one symbol holds" {
+    // What the spec gives version 40: 2953 bytes at L, 2331 at M, 1663 at Q,
+    // 1273 at H.
+    try testing.expectEqual(@as(usize, 2953), capacity(.l));
+    try testing.expectEqual(@as(usize, 2331), capacity(.m));
+    try testing.expectEqual(@as(usize, 1663), capacity(.q));
+    try testing.expectEqual(@as(usize, 1273), capacity(.h));
+}
+
 test "the smallest version that holds it" {
     try testing.expectEqual(@as(?u8, 1), smallestVersion(17, .l));
     try testing.expectEqual(@as(?u8, 2), smallestVersion(18, .l));
@@ -561,7 +610,6 @@ test "bigger symbols hash as the reference's" {
         }
         var got: [32]u8 = undefined;
         hasher.final(&got);
-        std.debug.print("DIG {s} {s} v{d} len{d}\n", .{ cs.want[0..8], std.fmt.bytesToHex(got, .lower)[0..8], m.version, cs.text.len });
         try testing.expectEqualStrings(cs.want, &std.fmt.bytesToHex(got, .lower));
     }
 }
