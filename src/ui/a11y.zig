@@ -30,6 +30,8 @@ pub const Payload = struct {
     rect: types.Rect = .{},
     selected: bool = false,
     enabled: bool = true,
+    /// A password field: its value is not published, whatever it holds.
+    password: bool = false,
     adjustable: bool = false,
     header: bool = false,
     /// The listbox it is published inside (0: the view).
@@ -52,6 +54,7 @@ pub const Payload = struct {
         p.rect = e.rect;
         p.selected = e.selected;
         p.enabled = e.enabled;
+        p.password = e.password;
         p.adjustable = e.adjustable;
         p.header = e.header;
         swap(gpa, &p.label, e.label);
@@ -468,6 +471,8 @@ fn elemLabel(obj: objc.Object, _: objc.SEL) callconv(.c) objc.Object {
 
 fn elemValue(obj: objc.Object, _: objc.SEL) callconv(.c) ?objc.Object {
     const p = payloadOf(obj) orelse return null;
+    // Not even bullets: nothing of what a password field holds.
+    if (p.password) return objc.nsString("");
     if (p.role == .progress_indicator) {
         const percent = p.progress_percent orelse return null;
         return objc.msg(objc.Object, objc.class("NSNumber"), "numberWithDouble:", .{@as(f64, @floatFromInt(percent)) / 100});

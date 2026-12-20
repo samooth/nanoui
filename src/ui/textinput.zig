@@ -113,7 +113,7 @@ pub const Queue = struct {
 fn ignoreCopy(_: ?*anyopaque, _: []const u8) void {}
 
 fn push(s: *Surface, op: ctx_mod.TextOp) void {
-    logOp(op);
+    logOp(s, op);
     s.text_queue.ops.append(s.gpa, op) catch return;
     if (!s.text_queue.collecting) return flush(s);
     s.text_queue.preview(&s.ctx, op);
@@ -264,9 +264,11 @@ fn inlinePredictionType(_: objc.Object, _: objc.SEL) callconv(.c) objc.NSInteger
 /// `NANOUI_TEXT_LOG=1`: every text operation the input system sends, on stderr.
 var text_log: ?bool = null;
 
-fn logOp(op: ctx_mod.TextOp) void {
+fn logOp(s: *Surface, op: ctx_mod.TextOp) void {
     if (text_log == null) text_log = std.c.getenv("NANOUI_TEXT_LOG") != null;
     if (!text_log.?) return;
+    // What a password field holds is never written, not even to a log.
+    if (s.ctx.focused_password) return std.debug.print("text: {s} (password field)\n", .{@tagName(op)});
     switch (op) {
         .insert => |t| std.debug.print("text: insert \"{s}\"\n", .{t}),
         .set_marked => |m| std.debug.print("text: set_marked \"{s}\" sel {d}+{d}\n", .{ m.text, m.sel_start, m.sel_len }),

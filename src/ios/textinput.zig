@@ -210,6 +210,8 @@ fn dupe(obj: objc.Object, str: []const u8) []const u8 {
 
 fn textInRange(obj: objc.Object, _: objc.SEL, r: ?objc.Object) callconv(.c) ?objc.Object {
     const b = bounds(r) orelse return null;
+    // A password field's text is no text to hand out, as on the Mac.
+    if (objc.getZig(Surface, obj)) |s| if (s.ctx.focused_password) return null;
     const t = text(obj);
     return objc.nsString(t[byteOf(t, b[0])..byteOf(t, b[1])]);
 }
