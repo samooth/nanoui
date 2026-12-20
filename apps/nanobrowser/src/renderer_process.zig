@@ -9,6 +9,7 @@ const ui = nanoui.ui;
 const Page = @import("page.zig").Page;
 const client = @import("client.zig");
 const transport = @import("transport.zig");
+const shm = @import("shm.zig");
 
 const width: f32 = 400;
 const height: f32 = 300;
@@ -22,7 +23,10 @@ pub fn main(gpa: std.mem.Allocator, io: Io, args: []const []const u8) bool {
         return true;
     }
     if (std.mem.eql(u8, args[1], "--renderer")) {
-        serve(gpa, io) catch |e| std.debug.print("renderer stopped: {t}\n", .{e});
+        // Its frame is the second argument (the browser made it and knows
+        // how long it is); without one it draws nowhere.
+        const len = std.fmt.parseInt(usize, if (args.len > 2) args[2] else "", 10) catch 0;
+        if (len > 0) serve(gpa, io, len) catch |e| std.debug.print("renderer stopped: {t}\n", .{e});
         return true;
     }
     return false;
@@ -35,9 +39,16 @@ fn ping(gpa: std.mem.Allocator, io: Io) !void {
     var ends = try transport.Channel.pair(io);
     const exe = try std.process.executablePathAlloc(io, gpa);
     defer gpa.free(exe);
+    // The pixels go through shared memory: the child draws into it, this
+    // side reads it.
+    const frame = try shm.Frame.create(width, height);
+    defer frame.close();
+    var len_buf: [24]u8 = undefined;
+    const len = try std.fmt.bufPrint(&len_buf, "{d}", .{frame.mem.len});
     var child = try std.process.spawn(io, .{
-        .argv = &.{ exe, "--renderer" },
+        .argv = &.{ exe, "--renderer", len },
         .stdin = .{ .file = .{ .handle = ends[0].fd, .flags = .{ .nonblocking = false } } },
+        .stdout = .{ .file = .{ .handle = frame.fd, .flags = .{ .nonblocking = false } } },
     });
     ends[0].close();
     var buf: [transport.max_message]u8 = undefined;
@@ -53,15 +64,28 @@ fn ping(gpa: std.mem.Allocator, io: Io) !void {
         if (!std.mem.eql(u8, got.message.loaded.title, "hi")) return error.BadAnswer;
         break;
     } else return error.NoAnswer;
+    // What the renderer drew, in the shared frame.
+    const epoch = frame.wait(0);
+    const px = frame.pixels();
+    var drawn: usize = 0;
+    var at: usize = 0;
+    while (at + 4 <= px.len) : (at += 4) {
+        if (px[at] != 255 or px[at + 1] != 255 or px[at + 2] != 255) drawn += 1;
+    }
+    std.debug.print("renderer frame: {d}x{d}, epoch {d}, {d} pixels drawn\n", .{ frame.header().width, frame.header().height, epoch, drawn });
+    if (drawn == 0) return error.EmptyFrame;
     ends[1].close();
     const term = try child.wait(io);
     if (term != .exited or term.exited != 0) return error.RendererFailed;
 }
 
-/// The renderer side: its stdin is the channel, and its frame is offscreen.
-fn serve(gpa: std.mem.Allocator, io: Io) !void {
+/// The renderer side: its stdin is the channel, its stdout the frame, and
+/// its drawing offscreen.
+fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     var ch: transport.Channel = .{ .io = io, .fd = std.posix.STDIN_FILENO };
-    var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch };
+    const frame = try shm.Frame.open(std.posix.STDOUT_FILENO, frame_len);
+    defer frame.closeMapping();
+    var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch, .frame = frame };
     try engine.tester.init(gpa, .init(&engine, Engine.view), .{ .width = width, .height = height });
     // Last in, first out: the page goes (and is retired), what it retired is
     // freed, then the frame that drew it.
@@ -86,6 +110,8 @@ const Engine = struct {
     gpa: std.mem.Allocator,
     tester: ui.Tester,
     ch: *transport.Channel,
+    /// The pixels of a frame, for the window to read.
+    frame: shm.Frame,
     page: ?*Page = null,
     retired: std.ArrayList(*Page) = .empty,
 
@@ -145,5 +171,21 @@ const Engine = struct {
             if (e.page == null or !e.page.?.isLoading()) break;
         }
         e.tester.frame();
+        e.draw();
+    }
+
+    /// What the frame holds, into shared memory, then published: the
+    /// window reads a whole frame or waits for the next.
+    fn draw(e: *Engine) void {
+        const shown = e.tester.render(e.gpa) catch return;
+        defer shown.deinit(e.gpa);
+        const h = e.frame.header();
+        const w: usize = @min(shown.width, h.width);
+        const rows: usize = @min(shown.height, h.height);
+        const px = e.frame.pixels();
+        for (0..rows) |y| {
+            @memcpy(px[y * h.stride ..][0 .. w * 4], shown.bytes[y * shown.width * 4 ..][0 .. w * 4]);
+        }
+        e.frame.publish();
     }
 };

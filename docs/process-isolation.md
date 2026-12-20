@@ -270,8 +270,12 @@ Exit: the isolation table below is checked on each platform, with tests.
   it sends back. The page engine now runs in the child, in an offscreen
   nanoui frame (`ui.Tester`, no window): a `data:` page is parsed, laid out
   and drawn there, and the page's own "loaded" message carries its title
-  back to the parent. Not yet: pixel frames over shared memory, compositing
-  in the parent, and input going the other way.
+  back to the parent. The frame's pixels come back through shared memory
+  (`shm.zig`: a header with an atomically published epoch, `memfd` on Linux,
+  `shm_open` on Apple's systems; Windows is unsupported for now):
+  `--renderer-ping` reads what the child drew (400x300, 682 pixels drawn).
+  Not yet: compositing that frame in the parent's window, and input going
+  the other way.
 
 ## Rough size
 
