@@ -260,10 +260,13 @@ Exit: the isolation table below is checked on each platform, with tests.
   queries that still reach back (`uiContext`, `viewport`) and the page
   hand-off (`retire`) are named in `page.zig`, to go when the engine owns its
   text and its pages.
-- **Phase 1, started** (`3d7daea`): messages encode with a renderer id and
-  decode without the sender; `transport.zig` moves framed messages over a
-  socket pair (POSIX). Not yet: the child process, the renderer mode, shared
-  memory frames, and compositing.
+- **Phase 1, started** (`3d7daea`, `3fedae2`): messages encode with a
+  renderer id and decode without the sender; `transport.zig` moves framed
+  messages over a socket pair (POSIX, close-on-exec); and the binary has a
+  hidden renderer mode: `--renderer-ping` spawns it as a child whose stdin is
+  one end of the pair, sends it a serialized navigation and reads the answer
+  it sends back. Not yet: the page engine in the child, shared memory frames,
+  and compositing.
 
 ## Rough size
 
