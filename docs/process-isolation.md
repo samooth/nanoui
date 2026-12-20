@@ -1,3 +1,5 @@
+[Español](es/process-isolation.md)
+
 # Site and process isolation
 
 Why: today one bug in a page's parser, decoder or script can take the whole

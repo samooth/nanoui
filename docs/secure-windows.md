@@ -1,3 +1,5 @@
+[Español](es/secure-windows.md)
+
 # Secure windows, and where a secret may go
 
 ## Keeping a window out of captures

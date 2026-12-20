@@ -1,3 +1,5 @@
+[Español](es/qr.md)
+
 # QR codes
 
 `ui.qr(c, text, .{})` draws `text` as a QR code. The encoder is
