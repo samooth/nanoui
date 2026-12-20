@@ -8,7 +8,7 @@ out of screenshots and screen recordings:
 | | what it does | what it does not |
 |---|---|---|
 | Android | `FLAG_SECURE` on the activity's window: no screenshots, no screen recording, and a blank recents thumbnail | it is the activity's flag, so it stays for the app's life once set |
-| Windows | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` (Windows 10 2004+): a capture shows nothing of the window | older systems: the window is absent from the capture, not blanked |
+| Windows | `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` (Windows 10 2004+): a capture shows nothing of the window; where that is unsupported, `WDA_MONITOR` shows it black | nothing on a system older than Windows 10 |
 | macOS | `NSWindow.sharingType = none`: window captures leave it out | a recording of the whole screen may still show what the compositor draws |
 | iOS | nothing: a capture cannot be prevented | detection (`UIScreen.isCaptured`) is not implemented yet |
 | Linux | nothing: no guarantee | X11 and a compositor can capture anything |

@@ -460,6 +460,8 @@ fn elemSubrole(obj: objc.Object, _: objc.SEL) callconv(.c) ?objc.Object {
     return switch (p.role) {
         .switch_toggle => objc.nsString("AXSwitch"),
         .tab => objc.nsString("AXTabButton"),
+        // A secure field is announced as one, not as a field with no value.
+        .text_field => if (p.password) objc.nsString("AXSecureTextField") else null,
         else => null,
     };
 }
