@@ -251,6 +251,20 @@ Exit: the isolation table below is checked on each platform, with tests.
   keeps the user's files and the window, as browsers do.
 - iOS stays in-process: its sandbox is the boundary.
 
+## Where this stands
+
+- **Phase 0, done** (`6da2644`): `Page.Host` sends `client.Message`s (navigate,
+  redraw, loaded, url changed, history); the browser keeps them in a queue
+  that copies what they carry, drains it each frame and after each script
+  task; `Renderer` owns a tab's page; `Tab` is the browser's side. The
+  queries that still reach back (`uiContext`, `viewport`) and the page
+  hand-off (`retire`) are named in `page.zig`, to go when the engine owns its
+  text and its pages.
+- **Phase 1, started** (`3d7daea`): messages encode with a renderer id and
+  decode without the sender; `transport.zig` moves framed messages over a
+  socket pair (POSIX). Not yet: the child process, the renderer mode, shared
+  memory frames, and compositing.
+
 ## Rough size
 
 Phase 0: days. Phase 1: one to two weeks for pixels over shm on Linux, plus

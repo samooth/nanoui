@@ -145,6 +145,18 @@ Lottie / Rive-style vector playback is not in this layer. Keyframes cover
 poses of boxes; a later clip player can drive the same `Target` channels
 from a parsed animation file.
 
+## E-ink
+
+Two flags decide whether motion runs: `Context.reduced_motion`, what the
+system says (Android's animations setting, iOS's Reduce Motion), and
+`Context.reduce_motion`, which the app sets. Every motion helper honors
+either. `ui.eink.quiet(c)` sets the app's, for a screen whose refresh is
+slow and whose fading pixels stay as ghosts.
+
+`ui.eink.theme(base)` is the rest of the profile: ink on paper. Black text
+and borders on white, no shadows, an accent that reads as black, and muted
+text dark enough to see on a screen with no grays to spare.
+
 ## Demos
 
 The gallery's Motion page (`examples/gallery/motion.zig`) and
