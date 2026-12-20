@@ -16,68 +16,8 @@ pub const Caret = lines_mod.Caret;
 const Context = ctx_mod.Context;
 const EditState = ctx_mod.EditState;
 
-/// The text a field edits, kept by the app. Its bytes are on the C heap,
-/// as long as they grow: `deinit` frees them.
-pub const TextBuffer = struct {
-    buf: std.ArrayList(u8) = .empty,
-    /// UTF-8 byte offset for the next frame, clamped to a scalar boundary.
-    want_caret: ?usize = null,
-    /// The next selection (anchor, caret), both byte offsets as in `want_caret`.
-    want_selection: ?[2]usize = null,
-    /// The box id this buffer was last built under, so focus, caret and undo
-    /// survive when a parent container is added or removed around the field.
-    last_id: u64 = 0,
-    /// Asked to take the keyboard (`focus`): its field does, next frame.
-    want_focus: bool = false,
-    const gpa = std.heap.c_allocator;
-
-    pub fn deinit(b: *TextBuffer) void {
-        b.buf.deinit(gpa);
-        b.* = .{};
-    }
-
-    /// Gives its field the keyboard, as clicking into it would: ⌘L to the
-    /// composer, a new tab's prompt.
-    pub fn focus(b: *TextBuffer) void {
-        b.want_focus = true;
-    }
-
-    pub fn text(b: *const TextBuffer) []const u8 {
-        return b.buf.items;
-    }
-
-    /// Replaces the text; the caret goes to its end.
-    pub fn set(b: *TextBuffer, s: []const u8) void {
-        const items = b.buf.items;
-        // A part of its own text (trimmed): moved to the front, in place.
-        if (s.len > 0 and @intFromPtr(s.ptr) >= @intFromPtr(items.ptr) and @intFromPtr(s.ptr) < @intFromPtr(items.ptr) + items.len) {
-            std.mem.copyForwards(u8, items[0..s.len], s);
-            b.buf.shrinkRetainingCapacity(s.len);
-        } else _ = b.replace(0, items.len, s);
-        b.want_caret = b.buf.items.len;
-    }
-
-    pub fn clear(b: *TextBuffer) void {
-        b.buf.clearRetainingCapacity();
-        b.want_caret = 0;
-    }
-
-    /// Inserts `s` at byte `at`; returns how many bytes went in.
-    pub fn insert(b: *TextBuffer, at: usize, s: []const u8) usize {
-        return b.replace(at, at, s);
-    }
-
-    pub fn remove(b: *TextBuffer, from: usize, to: usize) void {
-        _ = b.replace(from, to, "");
-    }
-
-    /// Replaces bytes [from, to) with `s`; returns the bytes inserted:
-    /// all of them, or none (and nothing changes) when memory runs out.
-    pub fn replace(b: *TextBuffer, from: usize, to: usize, s: []const u8) usize {
-        b.buf.replaceRange(gpa, from, to - from, s) catch return 0;
-        return s.len;
-    }
-};
+/// The text a field edits, kept by the app (`text_buffer.zig`).
+pub const TextBuffer = @import("text_buffer.zig").TextBuffer;
 
 const graphemeRange = @import("text_selection.zig").graphemeRange;
 const backspaceStart = @import("text_selection.zig").backspaceStart;
