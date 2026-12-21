@@ -21,7 +21,13 @@ pub fn main(init: std.process.Init) !void {
     if (@import("renderer_process.zig").main(init.gpa, init.io, argv)) return;
     const app = try nanoui.App.create(init, .{ .name = "nanobrowser" });
     defer app.destroy();
-    var browser: Browser = .{ .gpa = app.gpa, .inbox = .init(app.gpa) };
+    var browser: Browser = .{
+        .gpa = app.gpa,
+        .inbox = .init(app.gpa),
+        .io = init.io,
+        // The engine in a renderer process, when asked (it is young).
+        .remote_mode = init.environ_map.get("NANOBROWSER_REMOTE") != null,
+    };
     defer browser.deinit();
     try browser.init();
     try browser.connect();

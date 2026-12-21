@@ -273,9 +273,12 @@ Exit: the isolation table below is checked on each platform, with tests.
   back to the parent. The frame's pixels come back through shared memory
   (`shm.zig`: a header with an atomically published epoch, `memfd` on Linux,
   `shm_open` on Apple's systems; Windows is unsupported for now):
-  `--renderer-ping` reads what the child drew (400x300, 682 pixels drawn).
-  Not yet: compositing that frame in the parent's window, and input going
-  the other way.
+  `--renderer-ping` reads what the child drew, clicks and types in it, and
+  reads the changed frames. The browser draws that frame where the page
+  goes (`ui.image` of the mapped pixels), forwards pointer, text and keys to
+  the renderer, and takes its messages as a local engine's would:
+  `NANOBROWSER_REMOTE=1` turns it on. Not yet: the renderer's frame
+  re-sizing with the window, form bodies, and the sandbox that follows.
 
 ## Rough size
 

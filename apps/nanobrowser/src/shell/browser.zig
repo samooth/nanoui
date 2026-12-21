@@ -6,6 +6,8 @@ const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const Page = @import("../page.zig").Page;
 const client = @import("../client.zig");
+const transport = @import("../transport.zig");
+const remote_mod = @import("remote.zig");
 const Tab = @import("tab.zig").Tab;
 const strip = @import("strip.zig");
 const omnibox = @import("omnibox.zig");
@@ -64,6 +66,10 @@ pub const Browser = struct {
     retired: std.ArrayList(*Page) = .empty,
     /// What the pages asked of the window, on their way to it.
     inbox: client.Queue,
+    /// The event loop's I/O, for a renderer's process: null in tests.
+    io: ?std.Io = null,
+    /// A tab's engine runs in a renderer process (NANOBROWSER_REMOTE).
+    remote_mode: bool = false,
 
     pub fn init(b: *Browser) !void {
         try b.newTab(null);
@@ -127,6 +133,58 @@ pub const Browser = struct {
     pub fn drain(b: *Browser, c: *ui.Context) void {
         while (b.inbox.pop()) |e| b.received(c, e.page, e.message);
         b.inbox.release();
+        for (b.tabs.items) |t| b.drainRemote(t);
+    }
+
+    /// The engine of `t` in its process, if the event loop can carry its
+    /// messages.
+    fn startRemote(b: *Browser, t: *Tab) void {
+        const io = b.io orelse return;
+        if (t.remote != null) return;
+        const w: u32 = @intFromFloat(@max(1, b.page_size[0]));
+        const h: u32 = @intFromFloat(@max(1, b.page_size[1]));
+        t.remote = remote_mod.Remote.start(b.gpa, io, w, h, b, remoteWoke) catch |e| blk: {
+            std.debug.print("remote start failed: {t}\n", .{e});
+            break :blk null;
+        };
+    }
+
+    /// A message came outside a frame: draw one, which reads it.
+    fn remoteWoke(ctx: ?*anyopaque) callconv(.c) void {
+        const b: *Browser = @ptrCast(@alignCast(ctx.?));
+        redrawn(b);
+    }
+
+    fn drainRemote(b: *Browser, t: *Tab) void {
+        const r = t.remote orelse return;
+        var buf: [transport.max_message]u8 = undefined;
+        while (r.next(&buf)) |msg| b.fromRemote(t, msg);
+    }
+
+    /// What the renderer of `t` says: its page's messages, as the local
+    /// engine's would be.
+    fn fromRemote(b: *Browser, t: *Tab, msg: client.Message) void {
+        const r = t.remote.?;
+        switch (msg) {
+            .navigate => |to| {
+                if (to.new_tab) {
+                    b.newTab(to.url) catch {};
+                } else t.go(to.url);
+            },
+            .loaded => |l| {
+                r.loading = false;
+                r.setUrl(l.url);
+                r.setTitle(l.title);
+                t.settled(l.url);
+                b.remember(l.url, l.title);
+            },
+            .url_changed => |u| {
+                r.setUrl(u.url);
+                if (u.pushed) t.pushed(null, u.url) else t.settled(u.url);
+            },
+            .redraw, .history => {},
+        }
+        b.dirty = true;
     }
 
     fn received(b: *Browser, c: *ui.Context, page: *Page, msg: client.Message) void {
@@ -198,6 +256,7 @@ pub const Browser = struct {
         errdefer t.destroy();
         try b.tabs.append(b.gpa, t);
         b.current = b.tabs.items.len - 1;
+        if (b.remote_mode) b.startRemote(t);
         if (url) |u| t.go(u) else b.box.reset("");
     }
 
@@ -335,6 +394,13 @@ pub const Browser = struct {
     /// A tab's page in a rectangle, or the field alone on an empty tab.
     fn pageIn(b: *Browser, c: *ui.Context, t: *Tab, x: f32, y: f32, w: f32, h: f32, side: bool) void {
         b.page_size = .{ w, h };
+        if (t.remote) |r| {
+            if (!t.isEmpty()) {
+                b.remoteView(c, r, x, y, w, h);
+                b.drain(c);
+                return;
+            }
+        }
         if (t.renderer.page) |page| {
             page.view(c, .{ .x = x, .y = y, .w = w, .h = h });
         } else if (!b.address_open or side) {
@@ -345,6 +411,61 @@ pub const Browser = struct {
         // What the page asked for while drawing: after its frame's work, as
         // a navigation must wait for the page that asked to be done.
         b.drain(c);
+    }
+
+    /// What the renderer drew, and the input it is given: the page's
+    /// messages carry the rest.
+    fn remoteView(b: *Browser, c: *ui.Context, r: *remote_mod.Remote, x: f32, y: f32, w: f32, h: f32) void {
+        const hdr = r.frame.header();
+        if (hdr.width > 0 and hdr.height > 0) {
+            var key_buf: [40]u8 = undefined;
+            _ = ui.image(c, .{
+                .key = r.key(&key_buf),
+                .source = .{ .pixels = .{ .bgra = r.frame.pixels(), .width = hdr.width, .height = hdr.height, .stride = hdr.stride } },
+                .box = .{ .w = w, .h = h },
+                .scale = 1,
+                .radius = 0,
+            });
+        }
+        // One box over it takes the input, as the page's own boxes would.
+        const area = c.open(.{
+            .absolute = true,
+            .offset = .{ .x = x, .y = y },
+            .width = .{ .px = w },
+            .height = .{ .px = h },
+        }, "remote");
+        _ = c.interact(area, .{ .focusable = true, .text = true });
+        b.forwardInput(r, c, x, y);
+        c.end();
+    }
+
+    /// The window's input, in the page's own points, sent to its renderer.
+    fn forwardInput(b: *Browser, r: *remote_mod.Remote, c: *ui.Context, ox: f32, oy: f32) void {
+        _ = b;
+        const in = &c.input;
+        const at: remote_mod.Point = .{ .x = in.mouse.x - ox, .y = in.mouse.y - oy };
+        if (in.pressed) r.send(.{ .pointer = .{ .kind = .down, .x = at.x, .y = at.y } });
+        if (in.released) r.send(.{ .pointer = .{ .kind = .up, .x = at.x, .y = at.y } });
+        if (r.last_mouse.x != at.x or r.last_mouse.y != at.y) {
+            r.send(.{ .pointer = .{ .kind = .move, .x = at.x, .y = at.y } });
+            r.last_mouse = at;
+        }
+        if (in.chars.len > 0) r.send(.{ .text = in.chars });
+        if (in.key) |k| if (keyOf(k)) |name| r.send(.{ .key = name });
+    }
+
+    fn keyOf(k: ui.Key) ?client.WindowMessage.Key {
+        return switch (k) {
+            .enter => .enter,
+            .backspace => .backspace,
+            .escape => .escape,
+            .tab => .tab,
+            .left => .left,
+            .right => .right,
+            .up => .up,
+            .down => .down,
+            else => null,
+        };
     }
 
     fn fieldResult(b: *Browser, c: *ui.Context, t: *Tab, r: omnibox.Omnibox.Result) void {

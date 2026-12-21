@@ -12,9 +12,6 @@ const client = @import("client.zig");
 const transport = @import("transport.zig");
 const shm = @import("shm.zig");
 
-const width: f32 = 400;
-const height: f32 = 300;
-
 /// Runs a renderer mode if `args` asks for one; true then (nothing else
 /// should run: no window, no display).
 pub fn main(gpa: std.mem.Allocator, io: Io, args: []const []const u8) bool {
@@ -52,7 +49,7 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     var ends = try transport.Channel.pair(io);
     const exe = try std.process.executablePathAlloc(io, gpa);
     defer gpa.free(exe);
-    const frame = try shm.Frame.create(width, height);
+    const frame = try shm.Frame.create(400, 300);
     defer frame.close();
     var len_buf: [24]u8 = undefined;
     const len = try std.fmt.bufPrint(&len_buf, "{d}", .{frame.mem.len});
@@ -113,7 +110,9 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     const frame = try shm.Frame.open(std.posix.STDOUT_FILENO, frame_len);
     defer frame.closeMapping();
     var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch, .frame = frame };
-    try engine.tester.init(gpa, .init(&engine, Engine.view), .{ .width = width, .height = height });
+    // Points, as the window measures: a frame's pixels are its points.
+    const size = frame.header();
+    try engine.tester.init(gpa, .init(&engine, Engine.view), .{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height), .scale = 1 });
     // Last in, first out: the page goes (and is retired), what it retired is
     // freed, then the frame that drew it.
     defer engine.tester.deinit();
@@ -187,8 +186,10 @@ const Engine = struct {
         return &e.tester.ctx;
     }
 
-    fn viewport(_: *anyopaque) [2]f32 {
-        return .{ width, height };
+    fn viewport(ctx: *anyopaque) [2]f32 {
+        const e: *Engine = @ptrCast(@alignCast(ctx));
+        const h = e.frame.header();
+        return .{ @floatFromInt(h.width), @floatFromInt(h.height) };
     }
 
     fn retire(ctx: *anyopaque, page: *Page) void {

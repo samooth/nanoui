@@ -37,6 +37,7 @@ pub const Shortcut = ctx_mod.Shortcut;
 pub const Keymap = @import("keymap.zig").Keymap;
 /// The system's editing commands (Option-Delete, Command-Left…), as `TextOp`s.
 pub const Command = @import("input.zig").Command;
+pub const Key = @import("input.zig").Key;
 pub const TextOp = @import("input.zig").TextOp;
 pub const FocusedText = ctx_mod.FocusedText;
 pub const text_services = @import("text_services.zig");

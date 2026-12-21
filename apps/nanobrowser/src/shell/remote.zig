@@ -1,0 +1,103 @@
+//! A tab's page in another process: the renderer child, the channel of
+//! messages to it, and the shared frame it draws into. The browser side of
+//! the boundary.
+const std = @import("std");
+const Io = std.Io;
+const nanoui = @import("nanoui");
+const client = @import("../client.zig");
+const transport = @import("../transport.zig");
+const shm = @import("../shm.zig");
+
+pub const Point = struct { x: f32, y: f32 };
+
+pub const Remote = struct {
+    gpa: std.mem.Allocator,
+    child: std.process.Child,
+    ch: transport.Channel,
+    frame: shm.Frame,
+    watch: ?nanoui.fdwatch.Watch = null,
+    /// A message came: read it at the next frame.
+    ready: bool = false,
+    /// The epoch of the frame last drawn.
+    epoch: u32 = 0,
+    /// What the page settled on, kept here (`Tab`'s when it has no page).
+    url: std.ArrayList(u8) = .empty,
+    title: std.ArrayList(u8) = .empty,
+    loading: bool = true,
+    /// The pointer as last sent, so a move goes once.
+    last_mouse: Point = .{ .x = -1e6, .y = -1e6 },
+
+    /// Starts a renderer for a page `w` by `h` points, drawing into a frame
+    /// of its own. `wake` is called (outside a frame) when a message comes.
+    pub fn start(gpa: std.mem.Allocator, io: Io, w: u32, h: u32, wake_ctx: ?*anyopaque, wake: nanoui.fdwatch.Handler) !*Remote {
+        const r = try gpa.create(Remote);
+        errdefer gpa.destroy(r);
+        const exe = try std.process.executablePathAlloc(io, gpa);
+        defer gpa.free(exe);
+        var ends = try transport.Channel.pair(io);
+        errdefer ends[1].close();
+        const frame = try shm.Frame.create(w, h);
+        errdefer frame.close();
+        var len_buf: [24]u8 = undefined;
+        const len = try std.fmt.bufPrint(&len_buf, "{d}", .{frame.mem.len});
+        const child = try std.process.spawn(io, .{
+            .argv = &.{ exe, "--renderer", len },
+            .stdin = .{ .file = .{ .handle = ends[0].fd, .flags = .{ .nonblocking = false } } },
+            .stdout = .{ .file = .{ .handle = frame.fd, .flags = .{ .nonblocking = false } } },
+        });
+        ends[0].close();
+        r.* = .{ .gpa = gpa, .child = child, .ch = ends[1], .frame = frame };
+        r.watch = nanoui.fdwatch.readable(r.ch.fd, r, wake) catch null;
+        _ = wake_ctx;
+        return r;
+    }
+
+    pub fn stop(r: *Remote) void {
+        if (r.watch) |w| w.cancel();
+        r.ch.close();
+        _ = r.child.wait(r.ch.io) catch {};
+        r.frame.close();
+        r.url.deinit(r.gpa);
+        r.title.deinit(r.gpa);
+        const gpa = r.gpa;
+        gpa.destroy(r);
+    }
+
+    pub fn send(r: *Remote, msg: client.WindowMessage) void {
+        const bytes = client.encodeIn(r.gpa, msg) catch return;
+        defer r.gpa.free(bytes);
+        r.ch.send(bytes) catch {};
+    }
+
+    /// The next message from the renderer, in `buf` (the caller keeps it
+    /// while it reads it), or null when none waits.
+    pub fn next(r: *Remote, buf: []u8) ?client.Message {
+        if (!r.ready) return null;
+        var fds = [_]std.posix.pollfd{.{ .fd = r.ch.fd, .events = std.posix.POLL.IN, .revents = 0 }};
+        const waiting = std.posix.poll(&fds, 0) catch 0;
+        if (waiting == 0) {
+            r.ready = false;
+            return null;
+        }
+        const bytes = r.ch.recv(buf) catch {
+            r.ready = false;
+            return null;
+        };
+        return (client.decode(bytes) catch return null).message;
+    }
+
+    /// A name for the frame as it is: an image is cached by its key.
+    pub fn key(r: *Remote, out: []u8) []const u8 {
+        return std.fmt.bufPrint(out, "renderer-frame-{d}", .{@as(*const Remote, r).frame.header().epoch}) catch "renderer-frame";
+    }
+
+    pub fn setUrl(r: *Remote, url: []const u8) void {
+        r.url.clearRetainingCapacity();
+        r.url.appendSlice(r.gpa, url) catch {};
+    }
+
+    pub fn setTitle(r: *Remote, title: []const u8) void {
+        r.title.clearRetainingCapacity();
+        r.title.appendSlice(r.gpa, title) catch {};
+    }
+};

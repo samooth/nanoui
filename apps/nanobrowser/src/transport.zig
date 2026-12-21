@@ -19,7 +19,9 @@ pub const Channel = struct {
         var fds: [2]std.posix.fd_t = undefined;
         // Close-on-exec: a child gets only what it is given (its stdin),
         // never the other end, which would keep the channel open forever.
-        const rc = std.c.socketpair(@intCast(std.posix.AF.UNIX), @intCast(std.posix.SOCK.STREAM | std.posix.SOCK.CLOEXEC), 0, &fds);
+        // Seqpacket: a read takes a whole message, so a loop can wait for
+        // one to be readable and read it without blocking halfway.
+        const rc = std.c.socketpair(@intCast(std.posix.AF.UNIX), @intCast(std.posix.SOCK.SEQPACKET | std.posix.SOCK.CLOEXEC), 0, &fds);
         if (std.posix.errno(rc) != .SUCCESS) return error.PairFailed;
         return .{ .{ .io = io, .fd = fds[0] }, .{ .io = io, .fd = fds[1] } };
     }

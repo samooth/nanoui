@@ -5,6 +5,7 @@ const nanoui = @import("nanoui");
 const Page = @import("../page.zig").Page;
 const address = @import("address.zig");
 const Renderer = @import("../renderer.zig").Renderer;
+const remote_mod = @import("remote.zig");
 
 /// `doc`: the page this entry is a state of, when scripts pushed it
 /// (`history.pushState`, a fragment): going there needs no load.
@@ -15,6 +16,9 @@ pub const Tab = struct {
     host: Page.Host,
     /// The engine side: the page it shows now.
     renderer: Renderer = .{},
+    /// The engine in another process, when it is: then there is no local
+    /// page, and what it says comes as messages.
+    remote: ?*remote_mod.Remote = null,
     history: std.ArrayList(Entry) = .empty,
     /// Which entry shows.
     at: usize = 0,
@@ -28,6 +32,10 @@ pub const Tab = struct {
     }
 
     pub fn destroy(t: *Tab) void {
+        if (t.remote) |r| {
+            r.stop();
+            t.remote = null;
+        }
         t.renderer.destroy();
         for (t.history.items) |e| t.gpa.free(e.url);
         t.history.deinit(t.gpa);
@@ -39,11 +47,13 @@ pub const Tab = struct {
     }
 
     pub fn url(t: *const Tab) []const u8 {
+        if (t.remote) |r| if (r.url.items.len > 0) return r.url.items;
         if (t.renderer.page) |p| return p.url();
         return if (t.history.items.len > 0) t.history.items[t.at].url else "";
     }
 
     pub fn title(t: *Tab) []const u8 {
+        if (t.remote) |r| if (r.title.items.len > 0) return r.title.items;
         if (t.renderer.page) |p| {
             const s = p.title();
             if (s.len > 0) return s;
@@ -53,6 +63,7 @@ pub const Tab = struct {
     }
 
     pub fn loading(t: *const Tab) bool {
+        if (t.remote) |r| return r.loading;
         return if (t.renderer.page) |p| p.isLoading() else false;
     }
 
@@ -109,6 +120,10 @@ pub const Tab = struct {
 
     /// Empties it: what a new tab shows.
     pub fn clear(t: *Tab) void {
+        if (t.remote) |r| {
+            r.stop();
+            t.remote = null;
+        }
         t.renderer.destroy();
         for (t.history.items) |e| t.gpa.free(e.url);
         t.history.clearRetainingCapacity();
@@ -124,12 +139,13 @@ pub const Tab = struct {
     }
 
     fn sameDocument(t: *const Tab) bool {
+        if (t.remote != null) return false;
         const d = t.history.items[t.at].doc orelse return false;
         return t.renderer.page == d;
     }
 
     /// The page's scripts pushed a state: a new entry, ahead of here given up.
-    pub fn pushed(t: *Tab, page: *Page, to: []const u8) void {
+    pub fn pushed(t: *Tab, page: ?*Page, to: []const u8) void {
         if (t.history.items.len == 0) return;
         const copy = t.gpa.dupe(u8, to) catch return;
         for (t.history.items[t.at + 1..]) |e| t.gpa.free(e.url);
@@ -158,6 +174,7 @@ pub const Tab = struct {
     }
 
     fn keepScroll(t: *Tab) void {
+        if (t.remote != null) return;
         if (t.renderer.page) |p| if (t.history.items.len > 0) {
             t.history.items[t.at].scroll = p.scrollY();
         };
@@ -165,6 +182,13 @@ pub const Tab = struct {
 
     fn show(t: *Tab, req: Page.Load) void {
         const e = t.history.items[t.at];
+        if (t.remote) |r| {
+            // The engine is elsewhere: told where to go (a form's body is
+            // not carried yet).
+            r.loading = true;
+            r.send(.{ .navigate = e.url });
+            return;
+        }
         t.renderer.load(t.gpa, t.host, e.url, req, e.scroll);
     }
 };
