@@ -65,7 +65,7 @@ const largest = blk: {
 };
 
 fn groups(version: u8, level: Level) []const tables.Group {
-    return tables.blocks[version - 1][@backingInt(level)];
+    return tables.blocks[version - 1][@intFromEnum(level)];
 }
 
 /// The most bytes one symbol holds at `level`: version 40, byte mode.

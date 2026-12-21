@@ -53,6 +53,9 @@ pub const Sign = struct {
 
 /// The folder `<name>.app` holding `exe` and an Info.plist made for its
 /// target (the Simulator's or a device's), as a path in the cache.
+/// Debug, however this Zig spells the optimize mode's field (0.16: .Debug).
+const is_debug: std.builtin.OptimizeMode = if (@import("builtin").zig_version.minor >= 17) .debug else .Debug;
+
 pub fn app(b: *std.Build, exe: *std.Build.Step.Compile, opts: Options) std.Build.LazyPath {
     return buildApp(b, exe, opts, buildProgram(b, exe, false)).bundle;
 }
@@ -141,7 +144,7 @@ fn buildProgram(b: *std.Build, exe: *std.Build.Step.Compile, want_symbols: bool)
         exe.root_module.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
         exe.root_module.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/include" }) });
     }
-    const collect_symbols = want_symbols and exe.root_module.optimize.? != .debug;
+    const collect_symbols = want_symbols and exe.root_module.optimize.? != is_debug;
     if (target.abi == .simulator) {
         const symbols = if (collect_symbols) dsym(b, exe, exe.getEmittedBin()) else null;
         return .{ .bin = stamped(b, exe, stripped(b, exe, exe.getEmittedBin(), symbols)), .dsym = if (symbols) |s| s.path else null };
@@ -224,7 +227,7 @@ fn stamped(b: *std.Build, exe: *std.Build.Step.Compile, bin: std.Build.LazyPath)
 /// which Zig's linker keeps however it is asked; a debug build's as it
 /// is. Strip follows the dSYM step when symbols were requested.
 fn stripped(b: *std.Build, exe: *std.Build.Step.Compile, bin: std.Build.LazyPath, symbols: ?Symbols) std.Build.LazyPath {
-    if (exe.root_module.optimize.? == .debug) return bin;
+    if (exe.root_module.optimize.? == is_debug) return bin;
     const strip = b.addSystemCommand(&.{ "xcrun", "strip", "-x", "-o" });
     if (symbols) |s| strip.step.dependOn(s.step);
     const out = strip.addOutputFileArg(exe.name);

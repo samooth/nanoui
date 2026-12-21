@@ -11,6 +11,9 @@ const examples = [_][]const u8{ "hello", "hello-cjk", "counter", "gallery", "rul
 const frameworks = [_][]const u8{ "AppKit", "Carbon", "WebKit", "Metal", "QuartzCore", "CoreText", "CoreGraphics", "CoreFoundation", "Foundation", "ImageIO", "UniformTypeIdentifiers", "CoreVideo" };
 const ios_frameworks = [_][]const u8{ "UIKit", "CoreLocation", "MapKit", "Metal", "QuartzCore", "CoreText", "CoreGraphics", "CoreFoundation", "Foundation", "ImageIO", "UniformTypeIdentifiers", "CoreVideo" };
 
+/// Debug, however this Zig spells the optimize mode's field (0.16: .Debug).
+const is_debug: std.builtin.OptimizeMode = if (@import("builtin").zig_version.minor >= 17) .debug else .Debug;
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -195,7 +198,8 @@ pub fn build(b: *std.Build) void {
         if (std.mem.eql(u8, name, "page-drag"))
             b.step("page-drag", "Build the Finder file drag example").dependOn(&b.addInstallArtifact(exe, .{}).step);
         const run = b.addRunArtifact(exe);
-        run.addPassthruArgs();
+        // 0.17 passes what follows `--` on; 0.16 has no such call.
+        if (@hasDecl(std.Build.Step.Run, "addPassthruArgs")) run.addPassthruArgs();
         b.step(b.fmt("run-{s}", .{name}), b.fmt("Run the {s} example", .{name})).dependOn(&run.step);
         if (std.mem.eql(u8, name, "hello")) {
             const gen = b.addRunArtifact(exe);
@@ -337,7 +341,7 @@ pub fn build(b: *std.Build) void {
         font_bench.root_module.linkSystemLibrary("objc", .{});
     }
     const run_font_bench = b.addRunArtifact(font_bench);
-    run_font_bench.addPassthruArgs();
+    if (@hasDecl(std.Build.Step.Run, "addPassthruArgs")) run_font_bench.addPassthruArgs();
     b.step("font-bench", "Measure font scanning and private memory headlessly").dependOn(&run_font_bench.step);
 
     const lines = b.addExecutable(.{
@@ -380,7 +384,7 @@ fn addIosExample(b: *std.Build, name: []const u8, target: std.Build.ResolvedTarg
     const step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Run the {s} example in the booted Simulator", .{name}));
     if (target.result.abi == .simulator) {
         const run = ios.runInSimulator(b, bundle, opts, b.path("."));
-        run.addPassthruArgs();
+        if (@hasDecl(std.Build.Step.Run, "addPassthruArgs")) run.addPassthruArgs();
         step.dependOn(&run.step);
     } else step.dependOn(&b.addFail("run-* runs in the Simulator (-Dtarget=aarch64-ios-simulator); install on a device from Xcode or with xcrun devicectl").step);
     if (std.mem.eql(u8, name, "counter")) {
@@ -402,7 +406,7 @@ fn addIosExample(b: *std.Build, name: []const u8, target: std.Build.ResolvedTarg
         b.step("test-bundle", "Check an iOS bundle with every option (-Dtarget=aarch64-ios-simulator)").dependOn(&check.step);
 
         const symbols = b.step("test-ios-symbols", "Check the iOS executable and its dSYM in a release build");
-        if (optimize == .debug) {
+        if (optimize == is_debug) {
             symbols.dependOn(&b.addFail("test-ios-symbols requires a release optimize mode").step);
         } else {
             const with_symbols = ios.appWithSymbols(b, exe, opts);
@@ -438,6 +442,6 @@ fn addAndroidExample(b: *std.Build, name: []const u8, target: std.Build.Resolved
     b.getInstallStep().dependOn(&install.step);
     if (std.mem.eql(u8, name, "mobile-activity")) b.step(name, "Build the mobile activity example").dependOn(&install.step);
     const run = android.runOnDevice(b, apk, opts, b.path("."));
-    run.addPassthruArgs();
+    if (@hasDecl(std.Build.Step.Run, "addPassthruArgs")) run.addPassthruArgs();
     b.step(b.fmt("run-{s}", .{name}), b.fmt("Run the {s} example on the device adb sees", .{name})).dependOn(&run.step);
 }

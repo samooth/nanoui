@@ -71,6 +71,9 @@ pub const LibraryOptions = struct {
 /// what it exports, not for `main`: its root is one made here, which has
 /// the app's `main` (and its `std_options` and `panic`, if it has them)
 /// and nanoui's entry.
+/// Debug, however this Zig spells the optimize mode's field (0.16: .Debug).
+const is_debug: std.builtin.OptimizeMode = if (@import("builtin").zig_version.minor >= 17) .debug else .Debug;
+
 pub fn library(b: *std.Build, opts: LibraryOptions) *std.Build.Step.Compile {
     const app = opts.root_module;
     const root = b.createModule(.{
@@ -116,7 +119,7 @@ pub const Sdk = struct {
     /// The SDK, or null (with what's missing logged), found once.
     pub fn find(b: *std.Build) ?Sdk {
         // What's installed decides: the configuration can't be kept.
-        b.graph.poisonCache();
+        if (@hasDecl(std.Build.Graph, "poisonCache")) b.graph.poisonCache();
         if (searched) return found;
         searched = true;
         found = search(b);
@@ -313,7 +316,7 @@ pub fn apk(b: *std.Build, lib: *std.Build.Step.Compile, opts: Options) std.Build
     link.addArgs(&.{ "--target-sdk-version", b.fmt("{d}", .{opts.target_api}), "--manifest" });
     link.addFileArg(manifest);
     // A debug build is debuggable: adb's run-as, a debugger.
-    if ((lib.root_module.optimize orelse .debug) == .debug) link.addArg("--debug-mode");
+    if ((lib.root_module.optimize orelse is_debug) == is_debug) link.addArg("--debug-mode");
     link.addArg("-o");
     const base = link.addOutputFileArg("base.apk");
     link.addFileArg(res);
