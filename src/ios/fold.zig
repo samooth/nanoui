@@ -6,6 +6,7 @@
 //! `status` and `angle`. On an older iOS the classes are missing and the
 //! device stays `.none`. Read into `Context.device` (`ui/device.zig`).
 const std = @import("std");
+const compat = @import("../compat.zig");
 const objc = @import("../objc.zig");
 const types = @import("../ui/types.zig");
 const device = @import("../ui/device.zig");
@@ -89,7 +90,7 @@ fn hingeMoved(s: *Surface, _: objc.Object, update: objc.Object) void {
     const d = &s.ctx.device;
     if (objc.msg(?objc.Object, update, "hinge", .{})) |hinge| {
         const st = objc.msg(objc.NSInteger, hinge, "status", .{});
-        d.hinge = @fromBackingInt(@intCast(@as(u8, @intCast(std.math.clamp(st, 0, 3)))));
+        d.hinge = compat.fromBackingInt(@TypeOf(d.hinge), @intCast(@as(u8, @intCast(std.math.clamp(st, 0, 3)))));
         // UIHinge's angle is in radians; Device keeps degrees.
         d.hinge_angle = @floatCast(std.math.radiansToDegrees(objc.msg(f64, hinge, "angle", .{})));
         d.foldable = true;

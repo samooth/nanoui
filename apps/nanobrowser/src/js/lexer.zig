@@ -117,7 +117,7 @@ pub const T = enum(u8) {
     kw_enum,
 
     pub fn isKeyword(t: T) bool {
-        return @backingInt(t) >= @backingInt(T.kw_break);
+        return @intFromEnum(t) >= @intFromEnum(T.kw_break);
     }
 };
 
@@ -325,7 +325,7 @@ pub const Lexer = struct {
             .ident;
         l.tok.t = t;
         if (t != .ident) {
-            const kw_idx = @backingInt(t) - @backingInt(T.kw_break);
+            const kw_idx = @intFromEnum(t) - @intFromEnum(T.kw_break);
             if (l.vm.kw_atoms[kw_idx]) |a| {
                 l.tok.atom = a;
                 return;

@@ -69,7 +69,7 @@ fn encodeRange(r: anytype, encoder: api.Handle, instances: []const gpu.Instance,
 fn begin(r: anytype, encoder: api.Handle, target: common.Target, clear: ?Color) api.Handle {
     const c = clear orelse Color.transparent;
     const pass = api.pass_begin(encoder, target.view, if (clear == null) 1 else 0, c.r, c.g, c.b, if (c.a == 0) 0 else 1);
-    api.pass_set_pipeline(pass, r.pipelines[0][@backingInt(target.format)]);
+    api.pass_set_pipeline(pass, r.pipelines[0][@intFromEnum(target.format)]);
     api.pass_set_bind_group(pass, 0, r.group, 0);
     api.pass_set_bind_group(pass, 1, r.sampleGroup(r.images_view), 0xffffffff);
     return pass;
@@ -92,23 +92,23 @@ fn run(r: anytype, pass: api.Handle, instances: []const gpu.Instance, first: usi
                 }
             }
             if (r.frame_textures.get(@intFromFloat(instances[from].border_width))) |slot| {
-                api.pass_set_pipeline(pass, r.pipelines[if (slot.external != 0) @as(usize, 5) else 0][@backingInt(format)]);
+                api.pass_set_pipeline(pass, r.pipelines[if (slot.external != 0) @as(usize, 5) else 0][@intFromEnum(format)]);
                 if (slot.external != 0) {
                     const group = api.bind_group_create(r.external_layout, &.{.{ .binding = 1, .kind = 3, .resource = slot.external }}, 1);
                     api.pass_set_bind_group(pass, 1, group, 0xffffffff);
                     api.release(group);
                 } else api.pass_set_bind_group(pass, 1, r.sampleGroup(slot.view), 0xffffffff);
                 api.pass_draw(pass, 4, 1, @intCast(from));
-                api.pass_set_pipeline(pass, r.pipelines[0][@backingInt(format)]);
+                api.pass_set_pipeline(pass, r.pipelines[0][@intFromEnum(format)]);
                 api.pass_set_bind_group(pass, 1, r.sampleGroup(r.images_view), 0xffffffff);
             }
             from += 1;
             continue;
         }
         if (kind == gpu.Kind.hole) {
-            api.pass_set_pipeline(pass, r.pipelines[1][@backingInt(format)]);
+            api.pass_set_pipeline(pass, r.pipelines[1][@intFromEnum(format)]);
             api.pass_draw(pass, 4, 1, @intCast(from));
-            api.pass_set_pipeline(pass, r.pipelines[0][@backingInt(format)]);
+            api.pass_set_pipeline(pass, r.pipelines[0][@intFromEnum(format)]);
             from += 1;
             continue;
         }

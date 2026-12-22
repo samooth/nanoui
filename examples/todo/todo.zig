@@ -9,6 +9,7 @@
 //! Light, quiet and roomy: a plain off-white canvas, flat white cards, a
 //! 24-point gutter, tabular digits, 44-point targets, and corners that nest.
 const std = @import("std");
+const compat = nanoui.compat;
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const kit = nanoui.kit;
@@ -115,7 +116,7 @@ pub const Todo = struct {
     fn add(t: *Todo) void {
         if (t.count == t.tasks.len) return;
         var k = t.next();
-        k.kind = @fromBackingInt(@intCast(t.draft_kind));
+        k.kind = compat.fromBackingInt(@TypeOf(k.kind), @intCast(t.draft_kind));
         k.urgent = t.draft_urgent;
         k.remind = t.draft_remind;
         t.tasks[t.count] = k;

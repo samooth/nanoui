@@ -11,6 +11,7 @@
 //! so the shape can be read from its pixels. The GTK 3 functions are looked
 //! up, not required: a GTK without them leaves the window opaque.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const gtk = @import("gtk.zig");
 
 pub const Mode = enum {
@@ -46,7 +47,7 @@ fn load() bool {
     if (loaded) |l| return l;
     loaded = blk: {
         const libs = [_][*:0]const u8{ "libgtk-3.so.0", "libgdk-3.so.0", "libcairo.so.2" };
-        inline for (@typeInfo(Api).@"struct".field_names) |name| {
+        inline for (comptime compat.fieldNames(Api)) |name| {
             const sym = for (libs) |lib| {
                 const h = std.c.dlopen(lib, .{ .LAZY = true }) orelse continue;
                 if (std.c.dlsym(h, name)) |s| break s;
@@ -95,7 +96,7 @@ fn load4() bool {
     if (loaded4) |l| return l;
     loaded4 = blk: {
         const lib = std.c.dlopen("libgtk-4.so.1", .{ .LAZY = true, .GLOBAL = true }) orelse break :blk false;
-        inline for (@typeInfo(Api4).@"struct".field_names) |name| {
+        inline for (comptime compat.fieldNames(Api4)) |name| {
             const sym = std.c.dlsym(lib, name) orelse break :blk false;
             @field(api4, name) = @ptrCast(@alignCast(sym));
         }

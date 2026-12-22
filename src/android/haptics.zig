@@ -7,7 +7,7 @@ pub const Effect = model.Effect;
 
 pub fn play(effect: Effect) void {
     // The job carries only a value, so dropping it during teardown is safe.
-    _ = activity.onUiThread(@ptrFromInt(@as(usize, @intCast(@backingInt(effect) + 1))), perform);
+    _ = activity.onUiThread(@ptrFromInt(@as(usize, @intCast(@intFromEnum(effect) + 1))), perform);
 }
 
 fn perform(ctx: ?*anyopaque, env: jni.Env) void {
@@ -16,7 +16,7 @@ fn perform(ctx: ?*anyopaque, env: jni.Env) void {
     defer pool.pop();
     const window = (jni.call(env, a.clazz, "getWindow", "()Landroid/view/Window;", &.{}) orelse return) orelse return;
     const view = (jni.call(env, window, "getDecorView", "()Landroid/view/View;", &.{}) orelse return) orelse return;
-    const effect: Effect = @fromBackingInt(@as(i32, @intCast(@intFromPtr(ctx) - 1)));
+    const effect: Effect = @enumFromInt(@as(i32, @intCast(@intFromPtr(ctx) - 1)));
     // The one-argument call honors both view and system touch-feedback settings.
     const use_fallback = effect != .long_press and a.sdkVersion >= model.effect_support_api and coarseFeedback(env, a.clazz);
     const requested = model.constant(if (use_fallback) .long_press else effect, a.sdkVersion);

@@ -1,6 +1,7 @@
 //! An AppKit source for a page's copy-only offers of prepared file URLs.
 //! AppKit and this module's state are used on the main thread.
 const std = @import("std");
+const compat = @import("compat.zig");
 const objc = @import("objc.zig");
 const drag = @import("window_types.zig").PageFileDrag;
 
@@ -17,7 +18,7 @@ pub fn releaseCount() u32 {
 
 pub fn nextGesture() drag.Gesture {
     last_gesture += 1;
-    return @fromBackingInt(@intCast(last_gesture));
+    return compat.fromBackingInt(drag.Gesture, @intCast(last_gesture));
 }
 
 pub const Slot = struct {

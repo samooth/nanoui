@@ -62,7 +62,7 @@ pub const Host = struct {
             if (text_services.isPassword(f, s.ctx.focused_password)) .none else f.services.capabilities.allowsWritingTools()
         else
             .none;
-        const raw: i8 = @backingInt(want);
+        const raw: i8 = @intFromEnum(want);
         if (raw != h.last_behavior) {
             h.last_behavior = raw;
             objc.msg(void, coord, "setPreferredBehavior:", .{@as(objc.NSInteger, raw)});

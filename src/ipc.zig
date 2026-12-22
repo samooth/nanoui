@@ -5,6 +5,7 @@
 //!
 //!     pub const ipc = @import("ipc.zig").ipc(Window, App);
 const std = @import("std");
+const compat = @import("compat.zig");
 const tsgen = @import("tsgen.zig");
 const page_mod = @import("page.zig");
 
@@ -76,14 +77,14 @@ pub fn ipc(comptime Window: type, comptime App: type) type {
 
         fn invoke(comptime T: type, comptime name: []const u8, self: *T, call: *Call, args: []const std.json.Value, out: *std.Io.Writer) !void {
             const func = @field(T, name);
-            const F = @typeInfo(@TypeOf(func)).@"fn";
+            const params = comptime compat.fnParamTypes(@TypeOf(func));
             var tuple: std.meta.ArgsTuple(@TypeOf(func)) = undefined;
-            tuple[0] = switch (F.param_types[0].?) {
+            tuple[0] = switch (params[0].?) {
                 T => self.*,
                 else => self,
             };
             comptime var next = 0;
-            inline for (F.param_types[1..], 1..) |P, i| {
+            inline for (params[1..], 1..) |P, i| {
                 if (P.? == *Call) {
                     tuple[i] = call;
                 } else {

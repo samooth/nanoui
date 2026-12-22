@@ -106,14 +106,23 @@ pub fn run(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map
     }, &.{});
 }
 
+/// Whether a child process ended well: 0.17's `Term.success`, which
+/// 0.16 does not have.
+fn succeeded(term: std.process.Child.Term) bool {
+    return switch (term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+}
+
 fn hasSdk(a: std.mem.Allocator, io: std.Io, sdk: []const u8) bool {
     const r = std.process.run(a, io, .{ .argv = &.{ "xcrun", "--sdk", sdk, "--show-sdk-path" } }) catch return false;
-    return r.term.success() and std.mem.trim(u8, r.stdout, " \t\r\n").len > 0;
+    return succeeded(r.term) and std.mem.trim(u8, r.stdout, " \t\r\n").len > 0;
 }
 
 fn hasCmd(a: std.mem.Allocator, io: std.Io, argv: []const []const u8) bool {
     const r = std.process.run(a, io, .{ .argv = argv }) catch return false;
-    return r.term.success();
+    return succeeded(r.term);
 }
 
 fn androidSdk(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map) ?[]const u8 {

@@ -13,7 +13,7 @@ const Line = text_mac.Line;
 /// `s` with its spans broken into lines no wider than `max_width`.
 pub fn wrapAttributed(self: *TextSystem, s: []const u8, style: types.TextStyle, spans: []const types.Span, max_width: f32) []const Line {
     const styled = rich.styled(spans);
-    const k = TextSystem.key(s, style, (@as(u64, @intFromFloat(@max(0, @min(max_width, 1e6)))) + 2) ^ (if (styled) rich.spansHash(spans, 0, s.len) else 0) ^ (@as(u64, @backingInt(self.wrap_rule)) << 60));
+    const k = TextSystem.key(s, style, (@as(u64, @intFromFloat(@max(0, @min(max_width, 1e6)))) + 2) ^ (if (styled) rich.spansHash(spans, 0, s.len) else 0) ^ (@as(u64, @intFromEnum(self.wrap_rule)) << 60));
     if (self.wraps.get(self.gpa, k)) |lines| return lines;
     if (self.oneLine(s, style, spans, max_width)) |line_| {
         const one = self.gpa.alloc(Line, 1) catch return &.{};

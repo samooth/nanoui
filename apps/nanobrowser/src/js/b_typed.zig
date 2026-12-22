@@ -78,7 +78,7 @@ fn newView(vm: *Vm, proto: *Object, class: objmod.Class, buffer: *Object, offset
 
 pub fn newTyped(vm: *Vm, kind: Kind, n: usize) Error!*Object {
     const b = try newBuffer(vm, n * elemSize(kind), vm.protos.arraybuffer);
-    return newView(vm, vm.protos.typed[@backingInt(kind)], .typedarray, b, 0, n, kind);
+    return newView(vm, vm.protos.typed[@intFromEnum(kind)], .typedarray, b, 0, n, kind);
 }
 
 /// The element count; zero when the buffer is detached.
@@ -219,7 +219,7 @@ fn fromValues(vm: *Vm, kind: Kind, proto: *Object, values: []const Value) Error!
 
 fn constructTyped(vm: *Vm, kind: Kind, args: []const Value) Error!Value {
     if (vm.new_target.isUndefined()) return vm.throwError(.TypeError, "Constructor TypedArray requires 'new'");
-    const proto = try calls.protoFromNewTarget(vm, vm.protos.typed[@backingInt(kind)]);
+    const proto = try calls.protoFromNewTarget(vm, vm.protos.typed[@intFromEnum(kind)]);
     const a0 = u.arg(args, 0);
     const size = elemSize(kind);
     if (!a0.isObject()) {

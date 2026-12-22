@@ -2,6 +2,7 @@
 //! publishes (KDE and GNOME keep it current while apps run), where GTK's own
 //! settings are only what the desktop wrote for the next start.
 const std = @import("std");
+const compat = @import("../compat.zig");
 
 const gtk = @import("gtk.zig");
 
@@ -356,7 +357,7 @@ fn load() bool {
     state = .absent;
     const gio = std.c.dlopen("libgio-2.0.so.0", .{ .LAZY = true }) orelse return false;
     const glib = std.c.dlopen("libglib-2.0.so.0", .{ .LAZY = true }) orelse return false;
-    inline for (@typeInfo(Api).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(Api)) |name| {
         var symbol: ?*anyopaque = null;
         for ([_]*anyopaque{ gio, glib }) |lib| {
             if (symbol == null) symbol = std.c.dlsym(lib, name);

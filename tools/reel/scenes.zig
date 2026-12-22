@@ -4,6 +4,7 @@
 //! app, springing to each one's size while the next app's content fades
 //! in over the last. A caption names the motion at work. Then the end card.
 const std = @import("std");
+const compat = nanoui.compat;
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const kit = nanoui.kit;
@@ -242,7 +243,7 @@ fn cursor(c: *ui.Context, d: *Director) void {
 /// Theme `a` turned `t` of the way into theme `b`, color by color.
 fn mixTheme(a: ui.Theme, b: ui.Theme, t: f32) ui.Theme {
     var r = a;
-    inline for (@typeInfo(ui.Theme).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(ui.Theme)) |name| {
         if (@TypeOf(@field(r, name)) == ui.Color) @field(r, name) = @field(a, name).mix(@field(b, name), t);
     }
     r.dark = t > 0.5;

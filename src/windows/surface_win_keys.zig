@@ -5,6 +5,7 @@
 //! (`input.keys_released`), the modifier keys alone (`mods_changed`), and
 //! what Alt leaves to the system (Alt+F4, Alt+Space, the window menu).
 const std = @import("std");
+const compat = @import("../compat.zig");
 const w = @import("win32.zig");
 const ui = @import("../ui/ui.zig");
 const ctx_mod = @import("../ui/context.zig");
@@ -129,7 +130,7 @@ pub fn keyDown(self: *Surface, vk: u32, repeat: bool) bool {
         0x1B => .escape,
         0x21 => .page_up,
         0x22 => .page_down,
-        0x70...0x7B => @fromBackingInt(@intCast(@backingInt(ctx_mod.Key.f1) + (vk - 0x70))),
+        0x70...0x7B => compat.fromBackingInt(ctx_mod.Key, @intCast(@intFromEnum(ctx_mod.Key.f1) + (vk - 0x70))),
         else => null,
     };
     const S = ui.Shortcut;

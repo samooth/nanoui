@@ -53,6 +53,6 @@ test "a handler set comes back as set" {
     std.posix.sigaction(.USR2, &act, &old);
     defer std.posix.sigaction(.USR2, &old, null);
     var now: Bionic = undefined;
-    _ = sigaction64(@backingInt(std.posix.SIG.USR2), null, &now);
+    _ = sigaction64(@intFromEnum(std.posix.SIG.USR2), null, &now);
     try std.testing.expectEqual(@as(?*const anyopaque, @ptrCast(&S.nothing)), now.handler);
 }

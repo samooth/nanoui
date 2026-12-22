@@ -28,7 +28,7 @@ inline fn at(vm: *Vm, o: *Object, i: usize) Error!Value {
 }
 
 fn create(vm: *Vm, like: *Object, n: usize) Error!*Object {
-    const c = try u.speciesConstructor(vm, like, vm.protos.typed_ctor[@backingInt(like.payload.typed.kind)]);
+    const c = try u.speciesConstructor(vm, like, vm.protos.typed_ctor[@intFromEnum(like.payload.typed.kind)]);
     const r = try calls.construct(vm, c, &.{Value.fromUsize(n)}, c);
     if (!r.isObject() or r.asObject().class != .typedarray) return vm.throwError(.TypeError, "species did not make a typed array");
     return r.asObject();
@@ -49,7 +49,7 @@ fn getLength(vm: *Vm, this: Value, _: []const Value) Error!Value {
 }
 fn getTag(vm: *Vm, this: Value, _: []const Value) Error!Value {
     if (!this.isObject() or this.asObject().class != .typedarray) return Value.undefined;
-    const name = typed.kind_names[@backingInt(this.asObject().payload.typed.kind)];
+    const name = typed.kind_names[@intFromEnum(this.asObject().payload.typed.kind)];
     return Value.fromString(try str.intern(vm, name));
 }
 
@@ -263,7 +263,7 @@ fn subarray(vm: *Vm, this: Value, args: []const Value) Error!Value {
     const start = try u.relativeIndex(vm, u.arg(args, 0), len, 0);
     const end = try u.relativeIndex(vm, u.arg(args, 1), len, len);
     const n = if (end > start) end - start else 0;
-    const c = try u.speciesConstructor(vm, o, vm.protos.typed_ctor[@backingInt(d.kind)]);
+    const c = try u.speciesConstructor(vm, o, vm.protos.typed_ctor[@intFromEnum(d.kind)]);
     const offset = d.offset + start * typed.elemSize(d.kind);
     return calls.construct(vm, c, &.{ d.buffer.value(), Value.fromUsize(offset), Value.fromUsize(n) }, c);
 }

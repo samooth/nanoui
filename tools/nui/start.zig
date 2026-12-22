@@ -120,7 +120,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, out: *cli.Out, o: Options) !void {
     if (o.local) |local| {
         const abs = cwd.realPathFileAlloc(io, local, a) catch return out.fail("no nanoui checkout at {s}", .{local}, "pass the path to your nanoui folder");
         const app_abs = try cwd.realPathFileAlloc(io, dir, a);
-        const rel = try std.fs.path.relativeAlloc(a, app_abs, null, app_abs, abs);
+        const rel = if (comptime @hasDecl(std.fs.path, "relativeAlloc"))
+            try std.fs.path.relativeAlloc(a, app_abs, null, app_abs, abs)
+        else
+            try std.fs.path.relative(a, app_abs, null, app_abs, abs);
         zon = proj.patchZon(a, zon, rel, paths) catch return out.fail("unexpected build.zig.zon layout", .{}, "check `zig version` is 0.17.x");
         try cwd.writeFile(io, .{ .sub_path = zon_path, .data = zon });
         out.step("nanoui from {s}", .{abs});

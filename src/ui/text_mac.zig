@@ -382,7 +382,7 @@ pub const TextSystem = struct {
             (@as(u8, @intFromBool(style.rounded)) << 4) |
             (@as(u8, @intFromBool(style.serif)) << 5) |
             (@as(u8, @intFromBool(style.ligatures)) << 6);
-        const fixed: Fixed = .{ .size = style.size, .mono_scale = style.mono_scale, .tracking = style.tracking, .css_weight = style.css_weight, .stretch = style.stretch, .weight = @backingInt(style.weight), .flags = flags };
+        const fixed: Fixed = .{ .size = style.size, .mono_scale = style.mono_scale, .tracking = style.tracking, .css_weight = style.css_weight, .stretch = style.stretch, .weight = @intFromEnum(style.weight), .flags = flags };
         var h = std.hash.Wyhash.init(extra);
         h.update(s);
         h.update(std.mem.asBytes(&fixed));

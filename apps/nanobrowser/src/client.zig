@@ -184,24 +184,24 @@ pub fn encode(a: std.mem.Allocator, from: RendererId, msg: Message) ![]u8 {
     try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, from)));
     switch (msg) {
         .navigate => |n| {
-            try out.append(a, @backingInt(Tag.navigate));
+            try out.append(a, @intFromEnum(Tag.navigate));
             try out.append(a, @as(u8, @intFromBool(n.new_tab)) | @as(u8, @intFromBool(n.post)) << 1);
             try putString(a, &out, n.url);
             try putString(a, &out, n.body);
         },
-        .redraw => try out.append(a, @backingInt(Tag.redraw)),
+        .redraw => try out.append(a, @intFromEnum(Tag.redraw)),
         .loaded => |l| {
-            try out.append(a, @backingInt(Tag.loaded));
+            try out.append(a, @intFromEnum(Tag.loaded));
             try putString(a, &out, l.url);
             try putString(a, &out, l.title);
         },
         .url_changed => |u| {
-            try out.append(a, @backingInt(Tag.url_changed));
+            try out.append(a, @intFromEnum(Tag.url_changed));
             try out.append(a, @intFromBool(u.pushed));
             try putString(a, &out, u.url);
         },
         .history => |by| {
-            try out.append(a, @backingInt(Tag.history));
+            try out.append(a, @intFromEnum(Tag.history));
             try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(i32, by)));
         },
     }

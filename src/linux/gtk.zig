@@ -3,6 +3,7 @@
 //! libraries at build time, so Linux builds come from any machine. Each
 //! function is looked up by its name from the field of the same name.
 const std = @import("std");
+const compat = @import("../compat.zig");
 
 pub const Widget = anyopaque;
 pub const Event = anyopaque;
@@ -326,7 +327,7 @@ pub fn load() bool {
 
 /// Each function of `T`, looked up by its field's name.
 fn table(comptime T: type, lib: *anyopaque, out: *T) bool {
-    inline for (@typeInfo(T).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(T)) |name| {
         const sym = std.c.dlsym(lib, name) orelse {
             std.log.err("nanoui: GTK lacks {s}", .{name});
             return false;

@@ -1,6 +1,7 @@
 //! Linux GTK 3 & GTK 4 host file-drop interception for WebKitGTK `Page`,
 //! sharing `page_drop.Session` routing, epoch cancellation, and URI filtering.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const gtk = @import("gtk.zig");
 const page_drop = @import("../page_drop.zig");
 
@@ -47,7 +48,7 @@ var v3_api: Api3 = undefined;
 var resolved: enum { untried, ok, unavailable } = .untried;
 
 fn loadStruct(comptime T: type, out: *T) bool {
-    inline for (@typeInfo(T).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(T)) |name| {
         const sym = std.c.dlsym(null, name) orelse return false;
         @field(out.*, name) = @ptrCast(@alignCast(sym));
     }

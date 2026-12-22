@@ -6,6 +6,7 @@
 //! GTK's GL functions are loaded apart from the rest (`gtk.zig`), so a GTK
 //! without them reports the missing OpenGL instead.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const gtk = @import("gtk.zig");
 const gl = @import("../ui/gl.zig");
 const opengl = @import("../ui/opengl.zig");
@@ -35,7 +36,7 @@ fn load() bool {
     if (state == .unknown) state = blk: {
         // The GTK that's loaded (gtk.zig): GtkGLArea is the same in 3 and 4.
         const lib = std.c.dlopen(if (gtk.v4) "libgtk-4.so.1" else "libgtk-3.so.0", .{ .LAZY = true }) orelse break :blk .missing;
-        inline for (@typeInfo(Api).@"struct".field_names) |name| {
+        inline for (comptime compat.fieldNames(Api)) |name| {
             const sym = std.c.dlsym(lib, name) orelse break :blk .missing;
             @field(api, name) = @ptrCast(@alignCast(sym));
         }

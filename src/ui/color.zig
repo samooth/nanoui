@@ -69,9 +69,9 @@ pub fn uniforms(t: gpu.Texture, mode: u32) Uniforms {
         // supply already display-encoded sRGB in half-float storage; sending
         // it through the linear/HDR path brightens and tone-maps it twice.
         .source_mode = if (mode == 3 and t.format == .rgba16f and t.transfer == .srgb) 0 else mode,
-        .range_mode = @backingInt(t.range),
-        .matrix_mode = @backingInt(t.matrix),
-        .transfer_mode = @backingInt(t.transfer),
+        .range_mode = @intFromEnum(t.range),
+        .matrix_mode = @intFromEnum(t.matrix),
+        .transfer_mode = @intFromEnum(t.transfer),
         .hdr_tone_map = @intFromBool(t.tone_map),
     };
     if (t.effectiveEncoding() != .auto) return u;

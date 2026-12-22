@@ -9,6 +9,7 @@
 //! (`nanouiEditMenuGone`) carries its serial, so an older one's going leaves
 //! a newer one up. An activity without the contract shows no menu.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const activity = @import("activity.zig");
 const jni = @import("jni.zig");
 const types = @import("../ui/types.zig");
@@ -195,7 +196,7 @@ fn onAction(ctx: ?*anyopaque) callconv(.c) void {
     _ = s.enter();
     defer s.leave();
     s.edit_menu.shown.hide();
-    const item: Item = @fromBackingInt(@intCast(req.what));
+    const item: Item = compat.fromBackingInt(Item, @intCast(req.what));
     const c = &s.ctx;
     if (c.focused_text == null) {
         // The page's selection: Copy is all it offers.

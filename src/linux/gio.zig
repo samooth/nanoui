@@ -2,6 +2,7 @@
 //! tray publishes on, and the variants it speaks. The same style as
 //! `appearance.zig`: no `@cImport`, no libdbus, nothing at link time.
 const std = @import("std");
+const compat = @import("../compat.zig");
 
 /// `GDBusInterfaceVTable`, whose callbacks GDBus calls on the main thread.
 pub const VTable = extern struct {
@@ -94,7 +95,7 @@ pub fn load() bool {
     state = .absent;
     gio_lib = std.c.dlopen("libgio-2.0.so.0", .{ .LAZY = true }) orelse return false;
     glib_lib = std.c.dlopen("libglib-2.0.so.0", .{ .LAZY = true }) orelse return false;
-    inline for (@typeInfo(Api).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(Api)) |name| {
         const symbol = find(name) orelse return false;
         @field(api, name) = @ptrCast(@alignCast(symbol));
     }

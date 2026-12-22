@@ -178,7 +178,7 @@ fn paintNode(c: *Context, out: *std.ArrayList(metal.Instance), index: u32, clip_
         });
         switch (n.content) {
             .text => |*t| paintText(c, out, index, n, t, clip4, opacity, selectable, moving),
-            .icon => |ic| if (c.text.atlas.symbol(ic.name, ic.size, @backingInt(ic.weight))) |sp| {
+            .icon => |ic| if (c.text.atlas.symbol(ic.name, ic.size, @intFromEnum(ic.weight))) |sp| {
                 // Centered in its box, which may be larger (a fixed frame).
                 const inner = r.inset(st.padding);
                 const cx = inner.x + (inner.w - (sp.w + 2 * sp.x)) / 2;
@@ -281,7 +281,7 @@ fn paintNode(c: *Context, out: *std.ArrayList(metal.Instance), index: u32, clip_
     const pulse = if (c.reduce_motion) null else st.pulse;
     if (pulse != null and c.time_driven == .none) c.time_driven = .slow;
     if (st.face != .both) for (out.items[start..]) |*inst| {
-        if (inst.vel[2] == 0) inst.vel = .{ inst.vel[0], inst.vel[1], @floatFromInt(@backingInt(st.face)), r.x + r.w * 0.5 };
+        if (inst.vel[2] == 0) inst.vel = .{ inst.vel[0], inst.vel[1], @floatFromInt(@intFromEnum(st.face)), r.x + r.w * 0.5 };
     };
     if (st.turn != 0) {
         const t4: [4]f32 = .{ st.turn, @max(st.perspective, 0), r.x + r.w * st.rotation_anchor.x, r.y + r.h * st.rotation_anchor.y };

@@ -53,7 +53,7 @@ pub fn constant(effect: Effect, sdk: i32) i32 {
         .reject => .long_press,
         else => effect,
     };
-    return @backingInt(compatible);
+    return @intFromEnum(compatible);
 }
 
 const testing = @import("std").testing;
@@ -77,8 +77,8 @@ test "android haptics: confirm and reject fall back below API 30" {
     try testing.expectEqual(@as(i32, 0), constant(.reject, 29));
     // The rest are the same on every level.
     for ([_]Effect{ .long_press, .tick, .click }) |e| {
-        try testing.expectEqual(@backingInt(e), constant(e, 29));
-        try testing.expectEqual(@backingInt(e), constant(e, 34));
+        try testing.expectEqual(@intFromEnum(e), constant(e, 29));
+        try testing.expectEqual(@intFromEnum(e), constant(e, 34));
     }
 }
 

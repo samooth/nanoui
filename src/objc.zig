@@ -5,6 +5,7 @@
 //! `defineClass` registers classes at run time whose methods are Zig
 //! functions, routed back to Zig objects through one pointer ivar.
 const std = @import("std");
+const compat = @import("compat.zig");
 const builtin = @import("builtin");
 
 /// UIKit (iOS), not AppKit: the few classes the shared Apple code names
@@ -63,12 +64,12 @@ pub fn sel(name: [:0]const u8) SEL {
 /// whose field types must be concrete C-compatible types.
 pub fn msg(comptime R: type, target: anytype, selector: [:0]const u8, args: anytype) R {
     const Args = @TypeOf(args);
-    const info = @typeInfo(Args).@"struct";
     const params = comptime blk: {
-        var p: [info.field_types.len + 2]type = undefined;
+        const types = compat.fieldTypes(Args);
+        var p: [types.len + 2]type = undefined;
         p[0] = @TypeOf(target);
         p[1] = SEL;
-        for (info.field_types, 0..) |t, i| p[i + 2] = t;
+        for (types, 0..) |t, i| p[i + 2] = t;
         break :blk p;
     };
     const F = @Fn(&params, &@splat(.{}), R, .{ .@"callconv" = .c });
@@ -85,12 +86,12 @@ const Super = extern struct { receiver: Object, super_class: Class };
 /// defined in's superclass, never resolved from the object, which KVO may
 /// have subclassed).
 pub fn msgSuper(comptime R: type, target: Object, superclass: Class, selector: [:0]const u8, args: anytype) R {
-    const info = @typeInfo(@TypeOf(args)).@"struct";
     const params = comptime blk: {
-        var p: [info.field_types.len + 2]type = undefined;
+        const types = compat.fieldTypes(@TypeOf(args));
+        var p: [types.len + 2]type = undefined;
         p[0] = *const Super;
         p[1] = SEL;
-        for (info.field_types, 0..) |t, i| p[i + 2] = t;
+        for (types, 0..) |t, i| p[i + 2] = t;
         break :blk p;
     };
     const F = @Fn(&params, &@splat(.{}), R, .{ .@"callconv" = .c });

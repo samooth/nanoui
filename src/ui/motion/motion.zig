@@ -14,6 +14,7 @@
 //!     });
 //!     const card = ui.div(c).bg(...).control().motion(f);
 const std = @import("std");
+const compat = @import("../../compat.zig");
 const types = @import("../types.zig");
 const Context = @import("../context.zig").Context;
 const store = @import("store.zig");
@@ -84,7 +85,7 @@ pub const Target = struct {
     /// `base` with what `patch` sets put over it.
     pub fn overlay(base: Target, patch: Target) Target {
         var t = base;
-        inline for (@typeInfo(Target).@"struct".field_names) |name| {
+        inline for (comptime compat.fieldNames(Target)) |name| {
             if (@field(patch, name)) |v| @field(t, name) = v;
         }
         return t;

@@ -1,6 +1,7 @@
 //! The gallery's foundations: the theme's colors, light and dark side by
 //! side, the kit's tokens, and every icon nanoui draws by name.
 const std = @import("std");
+const compat = nanoui.compat;
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const kit = nanoui.kit;
@@ -30,8 +31,9 @@ pub const Demo = struct {
                     ui.text(c, t, .{ .size = 12, .weight = .semibold, .color = c.theme.muted });
                 }
             }
-            const info = @typeInfo(ui.Theme).@"struct";
-            inline for (info.field_names, info.field_types) |name, T| {
+            const names = comptime compat.fieldNames(ui.Theme);
+            const types = compat.fieldTypes(ui.Theme);
+            inline for (names, types) |name, T| {
                 if (T == ui.Color) {
                     ui.key(c, name);
                     themeRow(c, name, @field(ui.Theme.light, name), @field(ui.Theme.dark_theme, name));
@@ -42,8 +44,9 @@ pub const Demo = struct {
             const s = page.section(c, "Kit tokens, in this theme");
             defer s.end();
             const t = kit.tokens(c);
-            const info = @typeInfo(kit.Tokens).@"struct";
-            inline for (info.field_names, info.field_types) |name, T| {
+            const names = comptime compat.fieldNames(kit.Tokens);
+            const types = compat.fieldTypes(kit.Tokens);
+            inline for (names, types) |name, T| {
                 if (T == ui.Color) {
                     ui.key(c, "kit-" ++ name);
                     const r = ui.div(c).row().gap(12).itemsCenter();

@@ -26,7 +26,7 @@ pub const State = struct {
     /// palette or the command line shows where it lives.
     pub fn reveal(s: *State, i: usize) void {
         const comp = catalog.component(i) orelse return;
-        const k = @backingInt(comp.group);
+        const k = @intFromEnum(comp.group);
         s.open[k] = true;
         s.openness[k] = 1;
     }
@@ -145,7 +145,7 @@ fn pill(c: *ui.Context, n: []const u8, selected: bool) void {
 /// its members, revealed from the top as it eases open.
 fn group(g: anytype, c: *ui.Context, which: catalog.Group) void {
     const th = c.theme;
-    const k = @backingInt(which);
+    const k = @intFromEnum(which);
     const s = &g.sidebar;
     var buf: [catalog.components.len]usize = undefined;
     const pages = catalog.members(which, &buf);

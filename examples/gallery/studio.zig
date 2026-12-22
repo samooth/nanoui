@@ -3,6 +3,7 @@
 //! inspector, and vector frame-budget chart (`ui.canvas`). On compact
 //! windows it switches smoothly to segmented `kit.tabs`.
 const std = @import("std");
+const compat = nanoui.compat;
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const kit = nanoui.kit;
@@ -43,9 +44,9 @@ pub const Demo = struct {
 
     pub fn resetLayout(s: *Demo) void {
         s.tree = ui.dock.Tree.init(&catalog);
-        _ = s.tree.insert(@backingInt(Panel.transcript), null);
-        _ = s.tree.split(@backingInt(Panel.inspector), @backingInt(Panel.transcript), .right);
-        _ = s.tree.split(@backingInt(Panel.telemetry), @backingInt(Panel.inspector), .bottom);
+        _ = s.tree.insert(@intFromEnum(Panel.transcript), null);
+        _ = s.tree.split(@intFromEnum(Panel.inspector), @intFromEnum(Panel.transcript), .right);
+        _ = s.tree.split(@intFromEnum(Panel.telemetry), @intFromEnum(Panel.inspector), .bottom);
         s.solo = false;
         s.ready = true;
     }
@@ -103,14 +104,14 @@ pub const Demo = struct {
             .border = th.border,
             .radius = 8,
             .glow = th.accent,
-            .solo = if (s.solo) @backingInt(Panel.transcript) else null,
+            .solo = if (s.solo) @intFromEnum(Panel.transcript) else null,
         }, s, Hooks);
     }
 
     const Hooks = struct {
         pub fn tab(s: *Demo, c: *ui.Context, id: ui.dock.PanelId, t: ui.dock.TabState) void {
             const th = c.theme;
-            const icon_name = switch (@as(Panel, @fromBackingInt(@intCast(id)))) {
+            const icon_name = switch (@as(Panel, compat.fromBackingInt(Panel, @intCast(id)))) {
                 .transcript => "bubble.left.and.bubble.right",
                 .inspector => "slider.horizontal.below.rectangle",
                 .telemetry => "waveform.path.ecg",
@@ -127,7 +128,7 @@ pub const Demo = struct {
         }
 
         pub fn content(s: *Demo, c: *ui.Context, id: ui.dock.PanelId, _: ui.Rect) void {
-            s.panelContent(c, @fromBackingInt(@intCast(id)));
+            s.panelContent(c, compat.fromBackingInt(Panel, @intCast(id)));
         }
     };
 
@@ -237,9 +238,9 @@ pub const Demo = struct {
             const sec = ui.div(c).column().wFull().gap(4);
             defer sec.end();
             ui.text(c, "Appearance", .{ .size = 12, .weight = .semibold });
-            var choice: usize = @backingInt(app.*);
+            var choice: usize = @intFromEnum(app.*);
             if (ui.segmented(c, &.{ "Light", "Dark", "System" }, &choice)) {
-                app.* = @fromBackingInt(@intCast(choice));
+                app.* = compat.fromBackingInt(@TypeOf(app.*), @intCast(choice));
                 c.changed = true;
             }
         }

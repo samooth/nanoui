@@ -7,6 +7,7 @@
 //! focused field. Back is the app's (`App.back`); the system's keys
 //! (volume, power, media) stay the system's.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const ndk = @import("ndk.zig");
 const jni = @import("jni.zig");
 const activity = @import("activity.zig");
@@ -99,7 +100,7 @@ fn keyOf(code: i32) ?Key {
         111 => .escape,
         92 => .page_up,
         93 => .page_down,
-        131...142 => @fromBackingInt(@intCast(@backingInt(Key.f1) + @as(u8, @intCast(code - 131)))),
+        131...142 => compat.fromBackingInt(Key, @intCast(@intFromEnum(Key.f1) + @as(u8, @intCast(code - 131)))),
         else => null,
     };
 }

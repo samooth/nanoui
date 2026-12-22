@@ -2,6 +2,7 @@
 //! drawn by nanoui (with Metal on macOS and iOS, OpenGL or its CPU renderer
 //! elsewhere).
 const std = @import("std");
+const compat = nanoui.compat;
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const kit = nanoui.kit;
@@ -302,9 +303,9 @@ pub const Gallery = struct {
             {
                 defer ui.end(c);
                 ui.text(c, "Theme", .{ .color = c.theme.muted });
-                var choice: usize = @backingInt(g.appearance);
+                var choice: usize = @intFromEnum(g.appearance);
                 if (ui.segmented(c, &.{ "Light", "Dark", "System" }, &choice)) {
-                    g.appearance = @fromBackingInt(@intCast(choice));
+                    g.appearance = compat.fromBackingInt(@TypeOf(g.appearance), @intCast(choice));
                     c.changed = true;
                 }
             }

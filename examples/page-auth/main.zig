@@ -26,11 +26,12 @@ const State = struct {
         if (self.stop.load(.acquire)) return;
         var buf: [4096]u8 = undefined;
         var used: usize = 0;
+        var rbuf: [512]u8 = undefined;
+        var r = stream.reader(self.io, &rbuf);
         while (used < buf.len) {
-            var vecs = [1][]u8{buf[used..]};
-            const res = stream.readWithControl(self.io, &vecs, &.{}) catch break;
-            if (res.data_len == 0) break;
-            used += res.data_len;
+            const n = r.interface.readSliceShort(buf[used..]) catch break;
+            if (n == 0) break;
+            used += n;
             if (std.mem.indexOf(u8, buf[0..used], "\r\n\r\n") != null) break;
         }
         const raw = buf[0..used];

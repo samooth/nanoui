@@ -60,7 +60,7 @@ pub const Glass = struct {
         }
         const slot = r.parameterSlot(params);
         const enc = api.pass_begin(encoder, target.view, 1, 0, 0, 0, 0);
-        api.pass_set_pipeline(enc, r.pipelines[2][@backingInt(target.format)]);
+        api.pass_set_pipeline(enc, r.pipelines[2][@intFromEnum(target.format)]);
         api.pass_set_bind_group(enc, 0, r.group, slot);
         api.pass_set_bind_group(enc, 1, r.sampleGroup(g.a.?.view), 0xffffffff);
         api.pass_draw(enc, 4, 1, @intCast(index));
@@ -70,7 +70,7 @@ pub const Glass = struct {
         const slot = r.parameterSlot(params);
         const enc = api.pass_begin(encoder, target.view, 0, 0, 0, 0, 0);
         api.pass_viewport(enc, w, h);
-        api.pass_set_pipeline(enc, r.pipelines[kind][@backingInt(target.format)]);
+        api.pass_set_pipeline(enc, r.pipelines[kind][@intFromEnum(target.format)]);
         api.pass_set_bind_group(enc, 0, r.group, slot);
         const group = api.bind_group_create(r.sample_layout, &.{.{ .binding = 0, .kind = 1, .resource = source }}, 1);
         api.pass_set_bind_group(enc, 1, group, 0xffffffff);

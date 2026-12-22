@@ -43,7 +43,7 @@ pub const Change = enum {
     layout,
 
     pub fn max(a: Change, b: Change) Change {
-        return if (@backingInt(b) > @backingInt(a)) b else a;
+        return if (@intFromEnum(b) > @intFromEnum(a)) b else a;
     }
 };
 

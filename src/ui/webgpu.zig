@@ -1,5 +1,6 @@
 //! WebGPU renderer. Zig owns passes and storage; JavaScript forwards calls.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const gpu = @import("gpu.zig");
 const raster = @import("raster.zig");
 const types = @import("types.zig");
@@ -15,7 +16,7 @@ comptime {
     std.debug.assert(@offsetOf(gpu.Instance, "radius") == 80 and @offsetOf(gpu.Instance, "xf") == 96 and @offsetOf(gpu.Instance, "turn") == 144);
     // color_text reserves an instance ID for CoreText, which the browser never emits.
     const kinds = [_][]const u8{ "quad", "text", "shadow", "image", "glass", "shadow_out", "segment", "triangle", "texture", "layer_begin", "layer_end", "layer_composite", "hole", "color_text" };
-    std.debug.assert(@typeInfo(gpu.Kind).@"struct".decl_names.len == kinds.len);
+    std.debug.assert(compat.declNames(gpu.Kind).len == kinds.len);
     for (kinds, 0..) |name, index| std.debug.assert(@field(gpu.Kind, name) == @as(f32, @floatFromInt(index)));
 }
 
@@ -73,7 +74,7 @@ pub const Renderer = struct {
             for (pair, 0..) |*pipeline, format| pipeline.* = api.pipeline_create(&.{
                 .shader = shader,
                 .layout = layout,
-                .format = @fromBackingInt(@intCast(format)),
+                .format = compat.fromBackingInt(api.Format, @intCast(format)),
                 .kind = @intCast(kind),
                 .sample_layout = if (kind == 5) external_layout else sample_layout,
             });

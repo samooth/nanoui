@@ -2,6 +2,7 @@
 //! from bound services and events. Zig keeps no parameter names in function
 //! types, so a service may name them: `pub const nanoui_params = .{ .greet = .{"name"} };`
 const std = @import("std");
+const compat = @import("compat.zig");
 
 /// A named type declaration (`interface X {...}` or `type X = ...`), deduped
 /// by name across services.
@@ -21,15 +22,16 @@ pub fn isMethod(comptime T: type, comptime name: []const u8) bool {
     const info = @typeInfo(F);
     if (info != .@"fn") return false;
     const f = info.@"fn";
-    if (f.is_generic or f.param_types.len == 0 or name[0] == '_') return false;
-    const P = f.param_types[0] orelse return false;
+    const params = comptime compat.fnParamTypes(F);
+    if (f.is_generic or params.len == 0 or name[0] == '_') return false;
+    const P = params[0] orelse return false;
     return P == T or P == *T or P == *const T;
 }
 
 pub fn methodNames(comptime T: type) []const []const u8 {
     comptime {
         var names: []const []const u8 = &.{};
-        for (@typeInfo(T).@"struct".decl_names) |name| {
+        for (compat.declNames(T)) |name| {
             if (isMethod(T, name)) names = names ++ .{name};
         }
         return names;
@@ -72,11 +74,11 @@ pub fn tsType(comptime T: type, comptime decls: *[]const Decl) []const u8 {
                 },
                 else => @compileError("nanoui: unsupported pointer type " ++ @typeName(T)),
             },
-            .@"enum" => |e| {
+            .@"enum" => {
                 const name = shortName(T);
                 if (!hasDecl(decls.*, name)) {
                     var src: []const u8 = "export type " ++ name ++ " =";
-                    for (e.field_names, 0..) |f, i| src = src ++ (if (i == 0) " " else " | ") ++ "\"" ++ f ++ "\"";
+                    for (compat.enumFieldNames(T), 0..) |f, i| src = src ++ (if (i == 0) " " else " | ") ++ "\"" ++ f ++ "\"";
                     decls.* = decls.* ++ .{Decl{ .name = name, .source = src ++ ";" }};
                 }
                 return name;
@@ -89,7 +91,7 @@ pub fn tsType(comptime T: type, comptime decls: *[]const Decl) []const u8 {
                     const index = decls.len;
                     decls.* = decls.* ++ .{Decl{ .name = name, .source = "" }};
                     var src: []const u8 = "export interface " ++ name ++ " {\n";
-                    for (s.field_names, s.field_types) |f, FT| {
+                    for (compat.fieldNames(T), compat.fieldTypes(T)) |f, FT| {
                         const optional = @typeInfo(FT) == .optional;
                         src = src ++ "  " ++ f ++ (if (optional) "?" else "") ++ ": " ++ tsType(FT, decls) ++ ";\n";
                     }
@@ -130,9 +132,10 @@ pub fn service(comptime T: type) Service {
         var js: []const u8 = "export const " ++ name ++ " = Object.freeze({\n";
         for (methodNames(T)) |m| {
             const f = @typeInfo(@TypeOf(@field(T, m))).@"fn";
+            const fparams = compat.fnParamTypes(@TypeOf(@field(T, m)));
             var params: []const u8 = "";
             var n = 0;
-            for (f.param_types[1..]) |P| {
+            for (fparams[1..]) |P| {
                 if (isCallParam(P.?)) continue;
                 params = params ++ (if (n > 0) ", " else "") ++ paramName(T, m, n) ++ ": " ++ tsType(P.?, &decls);
                 n += 1;

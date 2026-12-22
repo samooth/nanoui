@@ -383,10 +383,10 @@ pub fn lookup(name: []const u8) ?Prop {
 /// Which of the cascade's passes applies the property: 0 what the font depends
 /// on, 1 what the color and line height do, 2 the rest.
 pub fn phase(p: Prop) u2 {
-    const v = @backingInt(p);
+    const v = @intFromEnum(p);
     if (p == .custom or p == .all) return 2;
-    if (v <= @backingInt(Prop.font_stretch)) return 0;
-    if (v <= @backingInt(Prop.color)) return 1;
+    if (v <= @intFromEnum(Prop.font_stretch)) return 0;
+    if (v <= @intFromEnum(Prop.color)) return 1;
     return 2;
 }
 

@@ -39,7 +39,7 @@ pub fn spansHash(spans: []const types.Span, start: usize, end: usize) u64 {
         const b: u32 = @intCast(@min(s.end, end) - start);
         h.update(std.mem.asBytes(&a));
         h.update(std.mem.asBytes(&b));
-        h.update(&.{ if (s.weight) |w| @as(u8, @backingInt(w)) + 1 else 0, @intFromBool(s.italic), @intFromBool(s.mono) });
+        h.update(&.{ if (s.weight) |w| @as(u8, @intFromEnum(w)) + 1 else 0, @intFromBool(s.italic), @intFromBool(s.mono) });
         if (s.family) |f| h.update(f);
     }
     return h.final();

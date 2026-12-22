@@ -111,7 +111,7 @@ fn toggleGetState(interface: *Interface, out: *i32) callconv(.winapi) HR {
     var surf: ?*core.Surface = null;
     const item = readItem(interface, &surf, &items) orelse return unavailable;
     if (!model.supportsToggle(item.role)) return unavailable;
-    out.* = @backingInt(if (item.selected) model.ToggleState.on else model.ToggleState.off);
+    out.* = @intFromEnum(if (item.selected) model.ToggleState.on else model.ToggleState.off);
     return ok;
 }
 

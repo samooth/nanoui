@@ -55,12 +55,12 @@ const kind_names = [_][]const u8{ "Error", "TypeError", "RangeError", "SyntaxErr
 
 /// A new error object, as the engine itself raises them.
 pub fn create(vm: *Vm, kind: ErrorKind, msg: []const u8) Error!Value {
-    const o = try objmod.create(vm, vm.protos.errors[@backingInt(kind)], .@"error");
+    const o = try objmod.create(vm, vm.protos.errors[@intFromEnum(kind)], .@"error");
     const m = try str.fromUtf8(vm, msg);
     try props.addProp(vm, o, vm.k.message, Value.fromString(m), PropFlags.hidden);
     var b = str.Builder.init(vm);
     defer b.deinit();
-    try b.bytes(kind_names[@backingInt(kind)]);
+    try b.bytes(kind_names[@intFromEnum(kind)]);
     if (msg.len != 0) {
         try b.bytes(": ");
         try b.bytes(msg);
@@ -83,7 +83,7 @@ fn errorHeader(vm: *Vm, o: *Object) Error!*str.JSString {
 }
 
 fn construct(vm: *Vm, kind: ErrorKind, msg: Value, options: Value) Error!Value {
-    const proto = try calls.protoFromNewTarget(vm, vm.protos.errors[@backingInt(kind)]);
+    const proto = try calls.protoFromNewTarget(vm, vm.protos.errors[@intFromEnum(kind)]);
     const o = try objmod.create(vm, proto, .@"error");
     if (!msg.isUndefined()) {
         const m = try conv.toStr(vm, msg);
@@ -129,7 +129,7 @@ fn captureStackTrace(vm: *Vm, _: Value, args: []const Value) Error!Value {
 }
 
 fn installKind(vm: *Vm, comptime kind: ErrorKind, parent_proto: *Object, parent_ctor: ?*Object) Error!*Object {
-    const i = @backingInt(kind);
+    const i = @intFromEnum(kind);
     const proto = try u.newProto(vm, parent_proto);
     vm.protos.errors[i] = proto;
     const arity: u32 = if (kind == .AggregateError) 2 else 1;

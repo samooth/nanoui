@@ -1,5 +1,6 @@
 //! Browser-driven asynchronous WebGPU/CPU pixel parity. No native windows.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const ui = @import("ui.zig");
 const gpu = @import("gpu.zig");
 const webgpu = @import("webgpu.zig");
@@ -79,7 +80,7 @@ fn draw(scene: u32, scale: f32, format: u32) !void {
     };
     const width: u32 = @intFromFloat(t.size.w * scale);
     const height: u32 = @intFromFloat(t.size.h * scale);
-    target = try .init(width, height, @fromBackingInt(@intCast(format)));
+    target = try .init(width, height, compat.fromBackingInt(api.Format, @intCast(format)));
     shown = .{ .bytes = try gpa.alloc(u8, width * height * 4), .width = width, .height = height };
     const r = &renderer.?;
     r.gradients = t.ctx.gradients.items;

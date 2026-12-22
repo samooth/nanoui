@@ -1,5 +1,6 @@
 //! Host events enter the single-threaded UI instance here.
 const web = @import("web.zig");
+const compat = @import("../compat.zig");
 const ui = @import("../ui/ui.zig");
 const std = @import("std");
 const Key = @import("../ui/input.zig").Key;
@@ -103,7 +104,7 @@ export fn nanoui_web_key(kind: u32, code: u32, mods: u32, typed: u32) void {
             Sc.escape => .escape,
             Sc.page_up => .page_up,
             Sc.page_down => .page_down,
-            Sc.f(1)...Sc.f(12) => @fromBackingInt(@intCast(@backingInt(Key.f1) + shortcut.key - Sc.f(1))),
+            Sc.f(1)...Sc.f(12) => compat.fromBackingInt(Key, @intCast(@intFromEnum(Key.f1) + shortcut.key - Sc.f(1))),
             else => null,
         };
         if (c.focused_text) |field| {

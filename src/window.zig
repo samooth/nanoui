@@ -1,6 +1,7 @@
 //! Windows: an NSWindow showing either a web page (WKWebView) or native UI
 //! drawn by nanoui with Metal.
 const std = @import("std");
+const compat = @import("compat.zig");
 const objc = @import("objc.zig");
 const App = @import("app.zig").App;
 const Page = @import("page_webkit.zig").Page;
@@ -298,11 +299,11 @@ pub const Window = struct {
 
     /// Stacks the window at `level` (above the menu bar at `.status`).
     pub fn setLevel(self: *Window, lv: Level) void {
-        objc.msg(void, self.nswindow, "setLevel:", .{@as(objc.NSInteger, @backingInt(lv))});
+        objc.msg(void, self.nswindow, "setLevel:", .{@as(objc.NSInteger, @intFromEnum(lv))});
     }
 
     pub fn level(self: *Window) Level {
-        return @fromBackingInt(@intCast(@as(i32, @intCast(objc.msg(objc.NSInteger, self.nswindow, "level", .{})))));
+        return compat.fromBackingInt(Level, @intCast(@as(i32, @intCast(objc.msg(objc.NSInteger, self.nswindow, "level", .{})))));
     }
 
     /// Lets clicks and the pointer through to what is behind the window.

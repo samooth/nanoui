@@ -80,6 +80,7 @@ pub const android = if (is_android) @import("android/main.zig") else struct {};
 /// The Objective-C runtime (macOS and iOS).
 pub const objc = if (mac or builtin.os.tag == .ios) @import("objc.zig") else struct {};
 pub const ui = @import("ui/ui.zig");
+pub const compat = @import("compat.zig");
 /// HTTP requests answered on the main thread (http.zig).
 pub const http = @import("http.zig");
 /// Haptic taps: the Mac's Force Touch trackpad, iOS, Android; nothing

@@ -53,12 +53,12 @@ fn lookupAll(t_io: Io, name: []const u8, resolved: *Io.Queue(HostName.LookupResu
     };
     var res: ?*std.c.addrinfo = null;
     const rc = std.c.getaddrinfo(name_buf[0..name.len :0], port, &hints, &res);
-    switch (@backingInt(rc)) {
+    switch (@intFromEnum(rc)) {
         0 => {},
-        @backingInt(std.c.EAI.NONAME), @backingInt(std.c.EAI.NODATA) => return error.UnknownHostName,
-        @backingInt(std.c.EAI.AGAIN), @backingInt(std.c.EAI.FAIL) => return error.NameServerFailure,
-        @backingInt(std.c.EAI.FAMILY) => return error.AddressFamilyUnsupported,
-        @backingInt(std.c.EAI.MEMORY) => return error.SystemResources,
+        @intFromEnum(std.c.EAI.NONAME), @intFromEnum(std.c.EAI.NODATA) => return error.UnknownHostName,
+        @intFromEnum(std.c.EAI.AGAIN), @intFromEnum(std.c.EAI.FAIL) => return error.NameServerFailure,
+        @intFromEnum(std.c.EAI.FAMILY) => return error.AddressFamilyUnsupported,
+        @intFromEnum(std.c.EAI.MEMORY) => return error.SystemResources,
         else => return error.Unexpected,
     }
     defer if (res) |r| std.c.freeaddrinfo(r);

@@ -225,7 +225,7 @@ pub fn runCmd(a: std.mem.Allocator, io: std.Io, argv: []const []const u8, cwd: ?
             .stdout_limit = .limited(1 << 20),
             .stderr_limit = .limited(1 << 20),
         }) catch return .{ .ok = false };
-        return .{ .ok = r.term.success(), .stdout = r.stdout, .stderr = r.stderr };
+        return .{ .ok = succeeded(r.term), .stdout = r.stdout, .stderr = r.stderr };
     }
     var child = std.process.spawn(io, .{
         .argv = argv,
@@ -235,7 +235,16 @@ pub fn runCmd(a: std.mem.Allocator, io: std.Io, argv: []const []const u8, cwd: ?
         .stderr = if (mode == .inherit) .inherit else .ignore,
     }) catch return .{ .ok = false };
     const term = child.wait(io) catch return .{ .ok = false };
-    return .{ .ok = term.success() };
+    return .{ .ok = succeeded(term) };
+}
+
+/// Whether a child process ended well: 0.17's `Term.success`, which
+/// 0.16 does not have.
+fn succeeded(term: std.process.Child.Term) bool {
+    return switch (term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
 }
 
 /// Resolves `--zig-lib=...` via nanoui's `tools/ios/zig-lib.sh` when targeting iOS.

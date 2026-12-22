@@ -6,6 +6,7 @@
 //! Mesa has it (the tests draw with both). Each function is looked up by
 //! the name of its field.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const builtin = @import("builtin");
 
 pub const Api = struct {
@@ -93,7 +94,7 @@ pub fn loadEs() bool {
 }
 
 fn from(lib: *anyopaque) bool {
-    inline for (@typeInfo(Api).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(Api)) |name| {
         const sym = std.c.dlsym(lib, name) orelse {
             std.log.warn("nanoui: OpenGL lacks {s}", .{name});
             loaded = .none;

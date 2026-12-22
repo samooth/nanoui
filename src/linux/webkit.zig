@@ -5,6 +5,7 @@
 //! A WebKitGTK is built for one GTK, and two GTKs in one process abort. So
 //! 6.0 goes with GTK 4, and 4.1 or 4.0 with GTK 3.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const gtk = @import("gtk.zig");
 
 extern "c" var environ: [*:null]const ?[*:0]const u8;
@@ -224,7 +225,7 @@ fn lookupSym(comptime T: type, lib: *anyopaque, name: [*:0]const u8) T {
 }
 
 fn optionalTable(comptime T: type, lib: *anyopaque, out: *T) bool {
-    inline for (@typeInfo(T).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(T)) |name| {
         const sym = std.c.dlsym(lib, name) orelse std.c.dlsym(null, name) orelse return false;
         @field(out.*, name) = @ptrCast(@alignCast(sym));
     }
@@ -232,7 +233,7 @@ fn optionalTable(comptime T: type, lib: *anyopaque, out: *T) bool {
 }
 
 fn table(comptime T: type, lib: *anyopaque, out: *T) bool {
-    inline for (@typeInfo(T).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(T)) |name| {
         const sym = std.c.dlsym(lib, name) orelse {
             std.log.warn("nanoui: WebKitGTK lacks {s} (2.40 or later is needed)", .{name});
             return false;

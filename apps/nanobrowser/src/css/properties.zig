@@ -62,7 +62,7 @@ pub fn apply(ctx: *Ctx, p: Prop, t: []const Token) bool {
         .object_position => objectPosition(ctx, t),
         .color_scheme => colorScheme(ctx, t),
         // Known, with no effect on a `Style`.
-        else => @backingInt(p) >= @backingInt(Prop.accent_color) or p == .text_decoration_style or p == .text_decoration_thickness,
+        else => @intFromEnum(p) >= @intFromEnum(Prop.accent_color) or p == .text_decoration_style or p == .text_decoration_thickness,
     };
 }
 

@@ -1,6 +1,7 @@
 //! Keyboard and input-method handling for a Linux surface (extracted from
 //! `surface.zig` to keep both files small and focused).
 const std = @import("std");
+const compat = @import("../compat.zig");
 const ime = @import("ime.zig");
 const gtk = @import("gtk.zig");
 const ui = @import("../ui/ui.zig");
@@ -28,7 +29,7 @@ fn keyOf(keyval: c_uint) ?ctx_mod.Key {
         0xff1b => .escape,
         0xff55 => .page_up,
         0xff56 => .page_down,
-        0xffbe...0xffc9 => @fromBackingInt(@intCast(@backingInt(ctx_mod.Key.f1) + (keyval - 0xffbe))),
+        0xffbe...0xffc9 => compat.fromBackingInt(ctx_mod.Key, @intCast(@intFromEnum(ctx_mod.Key.f1) + (keyval - 0xffbe))),
         else => null,
     };
 }

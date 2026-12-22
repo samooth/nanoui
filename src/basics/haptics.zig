@@ -16,6 +16,7 @@
 //! `setEnabled(false)` silences every call, for an app's preference. Calls
 //! never block and never fail: a class or method the OS lacks is skipped.
 const std = @import("std");
+const compat = @import("../compat.zig");
 const builtin = @import("builtin");
 const ios = builtin.os.tag == .ios;
 const mac = builtin.os.tag == .macos;
@@ -97,8 +98,8 @@ fn play(pattern: Pattern, timing: Timing) void {
 
 /// A pattern and timing as one nonzero word, for the hop to the main thread.
 fn hopContext(pattern: Pattern, timing: Timing) usize {
-    const p: usize = @intCast(@backingInt(pattern));
-    const t: usize = @intCast(@backingInt(timing));
+    const p: usize = @intCast(@intFromEnum(pattern));
+    const t: usize = @intCast(@intFromEnum(timing));
     return 1 + p + (t << 4);
 }
 
@@ -131,13 +132,13 @@ fn performer() ?objc.Object {
 }
 
 fn playNow(ctx: usize) void {
-    const pattern: Pattern = @fromBackingInt(@as(c_long, @intCast((ctx - 1) & 0xf)));
-    const timing: Timing = @fromBackingInt(@as(c_ulong, @intCast(ctx >> 4)));
+    const pattern: Pattern = @enumFromInt(@as(c_long, @intCast((ctx - 1) & 0xf)));
+    const timing: Timing = @enumFromInt(@as(c_ulong, @intCast(ctx >> 4)));
     const pool = objc.Pool.push();
     defer pool.pop();
     if (mac) {
         const p = performer() orelse return;
-        objc.msg(void, p, perform_sel, .{ @as(objc.NSInteger, @backingInt(pattern)), @as(objc.NSUInteger, @backingInt(timing)) });
+        objc.msg(void, p, perform_sel, .{ @as(objc.NSInteger, @intFromEnum(pattern)), @as(objc.NSUInteger, @intFromEnum(timing)) });
         return;
     }
     const g = generator(pattern) orelse return;
@@ -152,7 +153,7 @@ fn playNow(ctx: usize) void {
 var generators: [3]?objc.Object = @splat(null);
 
 fn generator(pattern: Pattern) ?objc.Object {
-    const i: usize = @intCast(@backingInt(pattern));
+    const i: usize = @intCast(@intFromEnum(pattern));
     if (generators[i]) |g| return g;
     const g = switch (pattern) {
         .level_change => make("UISelectionFeedbackGenerator", null),
@@ -167,7 +168,7 @@ fn generator(pattern: Pattern) ?objc.Object {
 fn make(comptime name: [:0]const u8, style: ?Impact) ?objc.Object {
     const cls = objc_getClass(name) orelse return null;
     const fresh = objc.msg(?objc.Object, cls, "alloc", .{}) orelse return null;
-    if (style) |s| return objc.msg(?objc.Object, fresh, "initWithStyle:", .{@as(objc.NSInteger, @backingInt(s))});
+    if (style) |s| return objc.msg(?objc.Object, fresh, "initWithStyle:", .{@as(objc.NSInteger, @intFromEnum(s))});
     return objc.msg(?objc.Object, fresh, "init", .{});
 }
 
@@ -187,7 +188,7 @@ pub fn impact(weight: Impact) void {
     if (!ios) return;
     const pool = objc.Pool.push();
     defer pool.pop();
-    const g = objc.msg(objc.Object, objc.alloc("UIImpactFeedbackGenerator"), "initWithStyle:", .{@as(objc.NSInteger, @backingInt(weight))});
+    const g = objc.msg(objc.Object, objc.alloc("UIImpactFeedbackGenerator"), "initWithStyle:", .{@as(objc.NSInteger, @intFromEnum(weight))});
     defer objc.release(g);
     objc.msg(void, g, "impactOccurred", .{});
 }
@@ -213,7 +214,7 @@ pub fn notify(n: Notice) void {
     defer pool.pop();
     const g = objc.new("UINotificationFeedbackGenerator");
     defer objc.release(g);
-    objc.msg(void, g, "notificationOccurred:", .{@as(objc.NSInteger, @backingInt(n))});
+    objc.msg(void, g, "notificationOccurred:", .{@as(objc.NSInteger, @intFromEnum(n))});
 }
 
 test "no haptic engine: calls do nothing" {
@@ -257,12 +258,12 @@ test "perform: disabled, nothing reaches the platform; enabled, each tap once wi
 
 test "perform: AppKit's pattern and timing values" {
     // NSHapticFeedbackPattern and NSHapticFeedbackPerformanceTime.
-    try std.testing.expectEqual(@as(c_long, 0), @backingInt(Pattern.generic));
-    try std.testing.expectEqual(@as(c_long, 1), @backingInt(Pattern.alignment));
-    try std.testing.expectEqual(@as(c_long, 2), @backingInt(Pattern.level_change));
-    try std.testing.expectEqual(@as(c_ulong, 0), @backingInt(Timing.default));
-    try std.testing.expectEqual(@as(c_ulong, 1), @backingInt(Timing.now));
-    try std.testing.expectEqual(@as(c_ulong, 2), @backingInt(Timing.draw_completed));
+    try std.testing.expectEqual(@as(c_long, 0), @intFromEnum(Pattern.generic));
+    try std.testing.expectEqual(@as(c_long, 1), @intFromEnum(Pattern.alignment));
+    try std.testing.expectEqual(@as(c_long, 2), @intFromEnum(Pattern.level_change));
+    try std.testing.expectEqual(@as(c_ulong, 0), @intFromEnum(Timing.default));
+    try std.testing.expectEqual(@as(c_ulong, 1), @intFromEnum(Timing.now));
+    try std.testing.expectEqual(@as(c_ulong, 2), @intFromEnum(Timing.draw_completed));
 }
 
 test "perform: AppKit has the trackpad's performer and its method (not played)" {
@@ -288,13 +289,13 @@ test "perform: UIKit has a generator for each pattern, and prepares them (not pl
 }
 
 test "perform: the main-thread hop carries every pattern and timing intact" {
-    inline for (@typeInfo(Pattern).@"enum".field_names) |pn| inline for (@typeInfo(Timing).@"enum".field_names) |tn| {
+    inline for (comptime compat.enumFieldNames(Pattern)) |pn| inline for (comptime compat.enumFieldNames(Timing)) |tn| {
         const p = @field(Pattern, pn);
         const t = @field(Timing, tn);
         const ctx = hopContext(p, t);
         try std.testing.expect(ctx != 0);
-        try std.testing.expectEqual(p, @as(Pattern, @fromBackingInt(@as(c_long, @intCast((ctx - 1) & 0xf)))));
-        try std.testing.expectEqual(t, @as(Timing, @fromBackingInt(@as(c_ulong, @intCast(ctx >> 4)))));
+        try std.testing.expectEqual(p, @as(Pattern, @enumFromInt(@as(c_long, @intCast((ctx - 1) & 0xf)))));
+        try std.testing.expectEqual(t, @as(Timing, @enumFromInt(@as(c_ulong, @intCast(ctx >> 4)))));
     };
 }
 

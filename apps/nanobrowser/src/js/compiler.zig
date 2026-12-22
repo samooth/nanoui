@@ -72,7 +72,7 @@ pub const C = struct {
         try c.code.append(c.a, b);
     }
     pub fn op(c: *C, o: Op) Error!void {
-        try c.byte(@backingInt(o));
+        try c.byte(@intFromEnum(o));
         c.adj(bc.effect(o));
     }
     pub fn u16le(c: *C, v: u32) Error!void {
