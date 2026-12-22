@@ -2,6 +2,7 @@
 //! every request of a page carries, and what comes back of cookies. A request
 //! holds the page (`p.pending`), so its answer always finds it allocated.
 const std = @import("std");
+const fetch_proxy = @import("../fetch.zig");
 const builtin = @import("builtin");
 const nanoui = @import("nanoui");
 const js = @import("../js/js.zig");
@@ -205,7 +206,7 @@ fn request(vm: *Vm, _: Value, args: []const Value) Error!Value {
     r.* = .{ .page = p, .callback = cb, .url = try p.gpa.dupe(u8, url), .credentials = credentials };
     p.pending += 1;
     w.net_pending += 1;
-    http.fetch(p.gpa, .{ .url = dest, .method = method, .headers = headers.items, .body = bytes, .timeout = 60 }, r, answered);
+    fetch_proxy.fetch(p.gpa, .{ .url = dest, .method = method, .headers = headers.items, .body = bytes, .timeout = 60 }, r, answered);
     return Value.undefined;
 }
 
@@ -265,7 +266,7 @@ fn preflight(w: *World, p: *Page, dest: []const u8, url: []const u8, origin: []c
     }
     p.pending += 1;
     w.net_pending += 1;
-    http.fetch(gpa, .{ .url = dest, .method = "OPTIONS", .headers = ask[0..n], .timeout = 60 }, r, preflightAnswered);
+    fetch_proxy.fetch(gpa, .{ .url = dest, .method = "OPTIONS", .headers = ask[0..n], .timeout = 60 }, r, preflightAnswered);
     return Value.undefined;
 }
 
@@ -307,7 +308,7 @@ fn preflightAnswered(r: *PreReq, res: http.Response) void {
         req.* = .{ .page = p, .callback = cb, .url = asked, .credentials = held.credentials, .hold = held };
         p.pending += 1;
         w.net_pending += 1;
-        http.fetch(gpa, .{ .url = held.dest, .method = held.method, .headers = held.headers, .body = held.body, .timeout = 60 }, req, answered);
+        fetch_proxy.fetch(gpa, .{ .url = held.dest, .method = held.method, .headers = held.headers, .body = held.body, .timeout = 60 }, req, answered);
         return;
     }
     w.vm.unprotect(cb);

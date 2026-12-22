@@ -16,6 +16,43 @@ pub const Message = union(enum) {
     url_changed: struct { url: []const u8, pushed: bool },
     /// `history.go` past what the document itself pushed.
     history: i32,
+    /// Do this request (a renderer has no network of its own).
+    fetch: Fetch,
+};
+
+/// As many request or answer headers as one message carries.
+pub const max_headers = 24;
+
+pub const Header = struct { name: []const u8, value: []const u8 };
+
+/// A request on its way to the process with the network.
+pub const Fetch = struct {
+    id: u32,
+    url: []const u8,
+    method: []const u8 = "GET",
+    body: []const u8 = "",
+    timeout_ms: u32 = 30_000,
+    headers: [max_headers]Header = undefined,
+    header_count: u8 = 0,
+
+    pub fn head(f: *const Fetch) []const Header {
+        return f.headers[0..f.header_count];
+    }
+};
+
+/// Its answer, on the way back: what http.Response holds, by value.
+pub const FetchDone = struct {
+    id: u32,
+    status: u16 = 0,
+    url: []const u8 = "",
+    err: []const u8 = "",
+    body: []const u8 = "",
+    headers: [max_headers]Header = undefined,
+    header_count: u8 = 0,
+
+    pub fn head(f: *const FetchDone) []const Header {
+        return f.headers[0..f.header_count];
+    }
 };
 
 /// A message and the page that sent it (which tab it is).
@@ -64,6 +101,14 @@ pub const Queue = struct {
             } },
             .loaded => |l| .{ .loaded = .{ .url = try a.dupe(u8, l.url), .title = try a.dupe(u8, l.title) } },
             .url_changed => |u| .{ .url_changed = .{ .url = try a.dupe(u8, u.url), .pushed = u.pushed } },
+            .fetch => |f| blk: {
+                var kept = f;
+                kept.url = try a.dupe(u8, f.url);
+                kept.method = try a.dupe(u8, f.method);
+                kept.body = try a.dupe(u8, f.body);
+                for (f.head(), 0..) |h, i| kept.headers[i] = .{ .name = try a.dupe(u8, h.name), .value = try a.dupe(u8, h.value) };
+                break :blk .{ .fetch = kept };
+            },
             .redraw, .history => msg,
         };
     }
@@ -82,13 +127,15 @@ pub const WindowMessage = union(enum) {
     text: []const u8,
     /// A named key.
     key: Key,
+    /// The answer to a fetch the browser made.
+    fetch_done: FetchDone,
 
     pub const Navigate = struct { url: []const u8, post: bool = false, body: []const u8 = "" };
     pub const PointerKind = enum(u8) { down, move, up };
     pub const Key = enum(u8) { enter, backspace, escape, tab, left, right, up, down };
 };
 
-const InTag = enum(u8) { navigate = 0, resize = 1, pointer = 2, text = 3, key = 4 };
+const InTag = enum(u8) { navigate = 0, resize = 1, pointer = 2, text = 3, key = 4, fetch_done = 5 };
 
 /// A window message as bytes: the tag, then what it carries.
 pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
@@ -120,6 +167,15 @@ pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
             try out.append(a, @intFromEnum(InTag.key));
             try out.append(a, @intFromEnum(k));
         },
+        .fetch_done => |f| {
+            try out.append(a, @intFromEnum(InTag.fetch_done));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, f.id)));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u16, f.status)));
+            try putString(a, &out, f.url);
+            try putString(a, &out, f.err);
+            try putHeaders(a, &out, f.head());
+            try putString(a, &out, f.body);
+        },
     }
     return out.toOwnedSlice(a);
 }
@@ -142,6 +198,14 @@ pub fn decodeIn(bytes: []const u8) DecodeError!WindowMessage {
         } },
         .text => .{ .text = try takeString(bytes, &at) },
         .key => .{ .key = std.enums.fromInt(WindowMessage.Key, try take(u8, bytes, &at)) orelse return error.BadTag },
+        .fetch_done => blk: {
+            var f: FetchDone = .{ .id = try take(u32, bytes, &at), .status = try take(u16, bytes, &at) };
+            f.url = try takeString(bytes, &at);
+            f.err = try takeString(bytes, &at);
+            f.header_count = try takeHeaders(bytes, &at, &f.headers);
+            f.body = try takeString(bytes, &at);
+            break :blk .{ .fetch_done = f };
+        },
     };
 }
 
@@ -182,7 +246,7 @@ test "a pushed message is read once, oldest first" {
 pub const RendererId = u32;
 
 /// What a message is, as a byte: stable, as two builds may be the two ends.
-const Tag = enum(u8) { navigate = 0, redraw = 1, loaded = 2, url_changed = 3, history = 4 };
+const Tag = enum(u8) { navigate = 0, redraw = 1, loaded = 2, url_changed = 3, history = 4, fetch = 5 };
 
 /// `msg` from `from`, as bytes for the other side: the renderer id, the tag,
 /// then what it carries (strings as their length and their bytes).
@@ -212,8 +276,32 @@ pub fn encode(a: std.mem.Allocator, from: RendererId, msg: Message) ![]u8 {
             try out.append(a, @intFromEnum(Tag.history));
             try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(i32, by)));
         },
+        .fetch => |f| {
+            try out.append(a, @intFromEnum(Tag.fetch));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, f.id)));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, f.timeout_ms)));
+            try putString(a, &out, f.url);
+            try putString(a, &out, f.method);
+            try putHeaders(a, &out, f.head());
+            try putString(a, &out, f.body);
+        },
     }
     return out.toOwnedSlice(a);
+}
+
+fn putHeaders(a: std.mem.Allocator, out: *std.ArrayList(u8), hs: []const Header) !void {
+    try out.append(a, @intCast(hs.len));
+    for (hs) |h| {
+        try putString(a, out, h.name);
+        try putString(a, out, h.value);
+    }
+}
+
+fn takeHeaders(bytes: []const u8, at: *usize, out: *[max_headers]Header) DecodeError!u8 {
+    const n = try take(u8, bytes, at);
+    if (n > max_headers) return error.BadLength;
+    for (0..n) |i| out[i] = .{ .name = try takeString(bytes, at), .value = try takeString(bytes, at) };
+    return n;
 }
 
 fn putString(a: std.mem.Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
@@ -243,6 +331,14 @@ pub fn decode(bytes: []const u8) DecodeError!Decoded {
         .loaded => .{ .loaded = .{ .url = try takeString(bytes, &at), .title = try takeString(bytes, &at) } },
         .url_changed => .{ .url_changed = .{ .pushed = (try take(u8, bytes, &at)) != 0, .url = try takeString(bytes, &at) } },
         .history => .{ .history = try take(i32, bytes, &at) },
+        .fetch => blk: {
+            var f: Fetch = .{ .id = try take(u32, bytes, &at), .url = "", .timeout_ms = try take(u32, bytes, &at) };
+            f.url = try takeString(bytes, &at);
+            f.method = try takeString(bytes, &at);
+            f.header_count = try takeHeaders(bytes, &at, &f.headers);
+            f.body = try takeString(bytes, &at);
+            break :blk .{ .fetch = f };
+        },
     };
     return .{ .from = from, .message = message };
 }
@@ -262,6 +358,20 @@ fn takeString(bytes: []const u8, at: *usize) DecodeError![]const u8 {
     return s;
 }
 
+fn sampleFetch() Fetch {
+    var f: Fetch = .{ .id = 9, .url = "https://example.com/x?y", .method = "POST", .body = "q=1", .timeout_ms = 5_000 };
+    f.headers[0] = .{ .name = "accept", .value = "text/html" };
+    f.header_count = 1;
+    return f;
+}
+
+fn sampleDone() FetchDone {
+    var f: FetchDone = .{ .id = 9, .status = 200, .url = "https://example.com/", .err = "", .body = "<p>" };
+    f.headers[0] = .{ .name = "content-type", .value = "text/html" };
+    f.header_count = 1;
+    return f;
+}
+
 test "a message encodes and decodes as it was, with its renderer" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -273,6 +383,7 @@ test "a message encodes and decodes as it was, with its renderer" {
         .{ .loaded = .{ .url = "https://example.com/", .title = "Example" } },
         .{ .url_changed = .{ .url = "https://example.com/#a", .pushed = true } },
         .{ .history = -2 },
+        .{ .fetch = sampleFetch() },
     };
     for (cases) |msg| {
         const bytes = try encode(a, 7, msg);
@@ -295,6 +406,17 @@ test "a message encodes and decodes as it was, with its renderer" {
                 try testing.expectEqual(u.pushed, got.message.url_changed.pushed);
             },
             .history => |by| try testing.expectEqual(by, got.message.history),
+            .fetch => |f| {
+                const o = got.message.fetch;
+                try testing.expectEqual(f.id, o.id);
+                try testing.expectEqual(f.timeout_ms, o.timeout_ms);
+                try testing.expectEqualStrings(f.url, o.url);
+                try testing.expectEqualStrings(f.method, o.method);
+                try testing.expectEqualStrings(f.body, o.body);
+                try testing.expectEqual(f.header_count, o.header_count);
+                try testing.expectEqualStrings(f.headers[0].name, o.headers[0].name);
+                try testing.expectEqualStrings(f.headers[0].value, o.headers[0].value);
+            },
             .redraw => {},
         }
     }
@@ -320,6 +442,7 @@ test "a window message encodes and decodes as it was" {
         .{ .text = "hola \u{f1}" },
         .{ .key = .enter },
         .{ .key = .backspace },
+        .{ .fetch_done = sampleDone() },
     };
     for (cases) |msg| {
         const got = try decodeIn(try encodeIn(a, msg));
@@ -338,6 +461,17 @@ test "a window message encodes and decodes as it was" {
             },
             .resize => |r| try testing.expectEqual(r.w, got.resize.w),
             .key => |k| try testing.expectEqual(k, got.key),
+            .fetch_done => |f| {
+                const o = got.fetch_done;
+                try testing.expectEqual(f.id, o.id);
+                try testing.expectEqual(f.status, o.status);
+                try testing.expectEqualStrings(f.url, o.url);
+                try testing.expectEqualStrings(f.err, o.err);
+                try testing.expectEqualStrings(f.body, o.body);
+                try testing.expectEqual(f.header_count, o.header_count);
+                try testing.expectEqualStrings(f.headers[0].name, o.headers[0].name);
+                try testing.expectEqualStrings(f.headers[0].value, o.headers[0].value);
+            },
         }
     }
     try testing.expectError(error.Truncated, decodeIn(&.{ 1, 0 }));

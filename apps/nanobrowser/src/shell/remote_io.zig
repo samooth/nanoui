@@ -3,6 +3,7 @@
 //! local engine's would be. Browser keeps the tab; this keeps the wire.
 const std = @import("std");
 const ui = @import("nanoui").ui;
+const nanoui = @import("nanoui");
 const client = @import("../client.zig");
 const remote_mod = @import("remote.zig");
 const shm = @import("../shm.zig");
@@ -25,8 +26,9 @@ pub fn start(b: *Browser, t: *Tab) void {
 
 /// A message came outside a frame: draw one, which reads it.
 pub fn woke(ctx: ?*anyopaque) callconv(.c) void {
-    const b: *Browser = @ptrCast(@alignCast(ctx.?));
-    Browser.redrawn(b);
+    const r: *remote_mod.Remote = @ptrCast(@alignCast(ctx.?));
+    r.ready = true;
+    if (r.browser) |b| Browser.redrawn(@ptrCast(@alignCast(b)));
 }
 
 pub fn drain(b: *Browser, t: *Tab) void {
@@ -56,6 +58,7 @@ pub fn fromRemote(b: *Browser, t: *Tab, msg: client.Message) void {
             r.setUrl(u.url);
             if (u.pushed) t.pushed(null, u.url) else t.settled(u.url);
         },
+        .fetch => |f| startFetch(b, r.id, f),
         .redraw, .history => {},
     }
     b.dirty = true;
@@ -98,6 +101,77 @@ pub fn view(b: *Browser, c: *ui.Context, t: *Tab, r0: *remote_mod.Remote, x: f32
     _ = c.interact(area, .{ .focusable = true, .text = true });
     forwardInput(b, r, c, x, y);
     c.end();
+}
+
+/// A request from the renderer: nanoui.http does it here, in the process
+/// with the network, and its answer goes back the same way. The strings are
+/// kept until the answer: http may read them on another thread.
+fn startFetch(b: *Browser, remote_id: u32, f: client.Fetch) void {
+    const gpa = b.gpa;
+    const k = gpa.create(Fetched) catch return;
+    k.* = .{ .browser = b, .remote_id = remote_id, .fetch_id = f.id } ;
+    k.url = gpa.dupe(u8, f.url) catch return freeFetched(k);
+    k.method = gpa.dupe(u8, f.method) catch return freeFetched(k);
+    k.body = gpa.dupe(u8, f.body) catch return freeFetched(k);
+    k.headers = gpa.alloc(nanoui.http.Header, f.header_count) catch return freeFetched(k);
+    var made: usize = 0;
+    for (f.head()) |h| {
+        const name = gpa.dupe(u8, h.name) catch break;
+        const value = gpa.dupe(u8, h.value) catch {
+            gpa.free(name);
+            break;
+        };
+        k.headers[made] = .{ .name = name, .value = value };
+        made += 1;
+    }
+    k.headers = k.headers[0..made];
+    nanoui.http.fetch(gpa, .{
+        .url = k.url,
+        .method = k.method,
+        .headers = k.headers,
+        .body = k.body,
+        .timeout = @as(f64, @floatFromInt(f.timeout_ms)) / 1000,
+    }, k, fetched);
+}
+
+const Fetched = struct {
+    browser: *Browser,
+    remote_id: u32,
+    fetch_id: u32,
+    url: []u8 = &.{},
+    method: []u8 = &.{},
+    body: []u8 = &.{},
+    headers: []nanoui.http.Header = &.{},
+};
+
+fn freeFetched(k: *Fetched) void {
+    const gpa = k.browser.gpa;
+    gpa.free(k.url);
+    gpa.free(k.method);
+    gpa.free(k.body);
+    for (k.headers) |h| {
+        gpa.free(h.name);
+        gpa.free(h.value);
+    }
+    gpa.free(k.headers);
+    gpa.destroy(k);
+}
+
+fn fetched(k: *Fetched, res: nanoui.http.Response) void {
+    defer freeFetched(k);
+    // The tab may be gone, or have another renderer by now.
+    for (k.browser.tabs.items) |t| {
+        const r = t.remote orelse continue;
+        if (r.id != k.remote_id) continue;
+        var out: client.FetchDone = .{ .id = k.fetch_id, .status = res.status, .url = res.url, .err = res.err, .body = res.body };
+        for (res.headers) |h| {
+            if (out.header_count == client.max_headers) break;
+            out.headers[out.header_count] = .{ .name = h.name, .value = h.value };
+            out.header_count += 1;
+        }
+        r.send(.{ .fetch_done = out });
+        return;
+    }
 }
 
 /// A page area the frame cannot hold: a renderer with a bigger frame,

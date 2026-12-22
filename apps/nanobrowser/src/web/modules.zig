@@ -2,6 +2,7 @@
 //! specifiers (relative ones, and import maps, simply: `imports` only, exact and
 //! prefix matches; `scopes` are ignored), linking, evaluating, and `import()`.
 const std = @import("std");
+const fetch_proxy = @import("../fetch.zig");
 const nanoui = @import("nanoui");
 const js = @import("../js/js.zig");
 const http = nanoui.http;
@@ -146,7 +147,7 @@ fn request(w: *World, url: []const u8) Error!*Rec {
     var headers: [4]http.Header = undefined;
     // A policy may ask for insecure requests to go out secure.
     const dest = p.loadable(url) catch url;
-    http.fetch(p.gpa, .{ .url = dest, .headers = net.defaultHeaders(w, dest, &headers), .timeout = 30 }, r, answered);
+    fetch_proxy.fetch(p.gpa, .{ .url = dest, .headers = net.defaultHeaders(w, dest, &headers), .timeout = 30 }, r, answered);
     return rec;
 }
 

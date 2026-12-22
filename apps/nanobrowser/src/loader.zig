@@ -3,6 +3,7 @@
 //! `scan` walks the document for what it names, and runs again after scripts
 //! change it, so a `<link>` or `<img>` added later is asked for too.
 const std = @import("std");
+const fetch_proxy = @import("fetch.zig");
 const nanoui = @import("nanoui");
 const dom = @import("dom.zig");
 const css = @import("css/css.zig");
@@ -173,7 +174,7 @@ fn send(p: *Page, url_in: []const u8, method: []const u8, body: []const u8, kind
         used += 1;
     };
     const list: []const http.Header = with_more[0..used];
-    http.fetch(p.gpa, .{ .url = url, .method = method, .body = body, .headers = list, .timeout = 30 }, r, answered);
+    fetch_proxy.fetch(p.gpa, .{ .url = url, .method = method, .body = body, .headers = list, .timeout = 30 }, r, answered);
 }
 
 /// A font's file, wherever it is: fonts cross origins.

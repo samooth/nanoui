@@ -2,6 +2,7 @@
 //! display list, and its script world. A page outlives `destroy` for as long
 //! as a request or a frame still holds it (`dead`); it frees itself then.
 const std = @import("std");
+const fetch_proxy = @import("fetch.zig");
 const nanoui = @import("nanoui");
 const dom = @import("dom.zig");
 const html = @import("html/html.zig");
@@ -395,7 +396,7 @@ pub const Page = struct {
                 return;
             };
             req.* = .{ .gpa = p.gpa, .body = body };
-            nanoui.http.fetch(p.gpa, .{
+            fetch_proxy.fetch(p.gpa, .{
                 .url = uri,
                 .method = "POST",
                 .body = body,

@@ -5,6 +5,7 @@
 //! `DOMContentLoaded` and `load` fire at their points. Scripts added by scripts
 //! run when connected, once.
 const std = @import("std");
+const fetch_proxy = @import("../fetch.zig");
 const nanoui = @import("nanoui");
 const js = @import("../js/js.zig");
 const dom = @import("../dom.zig");
@@ -193,7 +194,7 @@ fn fetchScript(w: *World, e: *Entry, url: []const u8) Error!void {
     r.* = .{ .page = p, .entry = e };
     p.pending += 1;
     var headers: [4]http.Header = undefined;
-    http.fetch(p.gpa, .{ .url = dest, .headers = net.defaultHeaders(w, dest, &headers), .timeout = 30 }, r, answered);
+    fetch_proxy.fetch(p.gpa, .{ .url = dest, .headers = net.defaultHeaders(w, dest, &headers), .timeout = 30 }, r, answered);
 }
 
 fn answered(r: *Req, res: http.Response) void {

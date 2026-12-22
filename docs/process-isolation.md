@@ -280,7 +280,10 @@ Exit: the isolation table below is checked on each platform, with tests.
   `NANOBROWSER_REMOTE=1` turns it on. The frame follows the window (a
   seqlock in its header, the mapping kept while it fits: the renderer
   re-sizes the view without remapping) and a form's body crosses with
-  its navigation. Not yet: the sandbox that follows.
+  its navigation. The renderer's HTTP goes to the browser too: `fetch.zig`
+  sends the request over the channel, the browser process makes it with
+  nanoui.http (it has the network) and the answer comes back to the
+  callback that asked. Not yet: files, and the sandbox that follows.
 
 ## Rough size
 

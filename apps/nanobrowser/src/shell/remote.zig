@@ -10,12 +10,20 @@ const shm = @import("../shm.zig");
 
 pub const Point = struct { x: f32, y: f32 };
 
+var next_id: u32 = 1;
+
 pub const Remote = struct {
+    /// Which renderer this is: an answer arriving later finds it by this,
+    /// as the tab holding it may be gone.
+    id: u32,
     gpa: std.mem.Allocator,
     child: std.process.Child,
     ch: transport.Channel,
     frame: shm.Frame,
     watch: ?nanoui.fdwatch.Watch = null,
+    /// Who to ask for a frame when a message comes (the watch's handler runs
+    /// without a frame of its own).
+    browser: ?*anyopaque = null,
     /// A message came: read it at the next frame.
     ready: bool = false,
     /// The epoch of the frame last drawn.
@@ -49,9 +57,11 @@ pub const Remote = struct {
             .stdout = .{ .file = .{ .handle = frame.fd, .flags = .{ .nonblocking = false } } },
         });
         ends[0].close();
-        r.* = .{ .gpa = gpa, .child = child, .ch = ends[1], .frame = frame };
-        // The handler's context is the caller's (the browser), not this.
-        r.watch = nanoui.fdwatch.readable(r.ch.fd, wake_ctx, wake) catch null;
+        r.* = .{ .id = next_id, .gpa = gpa, .child = child, .ch = ends[1], .frame = frame };
+        next_id +%= 1;
+        r.browser = wake_ctx;
+        // The handler's context is this, so it can mark it readable.
+        r.watch = nanoui.fdwatch.readable(r.ch.fd, r, wake) catch null;
         return r;
     }
 

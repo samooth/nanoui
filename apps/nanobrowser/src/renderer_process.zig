@@ -114,6 +114,8 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
 /// its drawing offscreen. It frames while it waits, and reads what comes.
 fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     var ch: transport.Channel = .{ .io = io, .fd = std.posix.STDIN_FILENO };
+    // The network is the browser's: requests cross the channel.
+    @import("fetch.zig").enable(gpa, &ch);
     const frame = try shm.Frame.open(std.posix.STDOUT_FILENO, frame_len);
     defer frame.closeMapping();
     var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch, .frame = frame };
@@ -122,6 +124,7 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     try engine.tester.init(gpa, .init(&engine, Engine.view), .{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height), .scale = 1 });
     // Last in, first out: the page goes (and is retired), what it retired is
     // freed, then the frame that drew it.
+    defer @import("fetch.zig").deinit();
     defer engine.tester.deinit();
     defer engine.retired.deinit(gpa);
     defer engine.freeRetired();
@@ -250,6 +253,7 @@ const Engine = struct {
                 }
             },
             .text => |t| c.input.chars = t,
+            .fetch_done => |f| @import("fetch.zig").answered(f),
             .key => |k| c.input.key = switch (k) {
                 .enter => .enter,
                 .backspace => .backspace,

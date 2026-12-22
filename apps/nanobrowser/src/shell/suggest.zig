@@ -3,6 +3,7 @@
 //! the text moved on are dropped. An answer may land after the browser has gone,
 //! so this lives on the heap and the last one out frees it.
 const std = @import("std");
+const fetch_proxy = @import("../fetch.zig");
 const nanoui = @import("nanoui");
 const ui = nanoui.ui;
 const address = @import("address.zig");
@@ -79,7 +80,7 @@ pub const Suggest = struct {
         const r = s.gpa.create(Request) catch return;
         r.* = .{ .s = s, .asked = s.asked };
         s.pending += 1;
-        nanoui.http.fetch(s.gpa, .{ .url = url, .timeout = 5 }, r, answered);
+        fetch_proxy.fetch(s.gpa, .{ .url = url, .timeout = 5 }, r, answered);
     }
 
     /// The answer for the text as it is now.
