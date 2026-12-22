@@ -308,7 +308,15 @@ tests.
   él mismo. Las fuentes también cruzan: el navegador manda los ficheros
   instalados que tiene, el renderizador los registra por su ruta y deja de
   mirar el disco (`font_share.zig`); en los sistemas de Apple CoreText sirve
-  las fuentes y no cruza nada. Aún no: el sandbox que sigue.
+  las fuentes y no cruza nada.
+- **El sandbox, en Linux** (`sandbox.zig`): el renderizador hace unshare de un
+  user namespace propio (con un mount y un network namespace que le
+  pertenecen), hace chroot a una raíz vacía e instala un filtro seccomp que
+  rechaza los sockets. Un probe al arrancar comprueba que `socket()` y
+  `open("/etc/passwd")` fallen, y registra qué quedó abierto; donde no se
+  permite `unshare` (un contenedor cerrado), el renderizador lo dice y corre
+  sin sandbox en vez de no correr. El ping y sus páginas siguen dibujando: el
+  canal, el frame y las fuentes están abiertos antes de cerrar la puerta.
 
 ## Tamaño aproximado
 

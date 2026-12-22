@@ -20,6 +20,15 @@ pub fn main(gpa: std.mem.Allocator, io: Io, args: []const []const u8) bool {
         ping(gpa, io, if (args.len > 2) args[2] else default_page) catch |e| std.debug.print("renderer ping failed: {t}\n", .{e});
         return true;
     }
+    if (std.mem.eql(u8, args[1], "--sandbox-probe")) {
+        // What the sandbox gives here: entered once, in this process, so it
+        // is a run of its own that ends with it.
+        const sandbox = @import("sandbox.zig");
+        const r = sandbox.enter();
+        const p = sandbox.probe();
+        std.debug.print("sandbox: user={} mount={} net={} root={} seccomp={} | socket={} passwd={}\n", .{ r.user, r.mount, r.net, r.root, r.seccomp, p.socket, p.passwd });
+        return true;
+    }
     if (std.mem.eql(u8, args[1], "--renderer")) {
         // Its frame is the second argument (the browser made it and knows
         // how long it is); without one it draws nowhere.
@@ -169,6 +178,10 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     @import("files.zig").enable(gpa, &ch);
     const frame = try shm.Frame.open(std.posix.STDOUT_FILENO, frame_len);
     defer frame.closeMapping();
+    // What it needs is open before the door closes: the channel, the frame,
+    // the fonts it is sent, and GLib's loop (timers and replies run on it).
+    nanoui.runFor(0.001);
+    _ = @import("sandbox.zig").enterAndCheck();
     var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch, .frame = frame };
     // Points, as the window measures: a frame's pixels are its points.
     const size = frame.shape();

@@ -289,7 +289,15 @@ Exit: the isolation table below is checked on each platform, with tests.
   renderer, which decodes them itself. Fonts cross too: the browser sends
   the installed font files it has, the renderer registers them by path and
   stops looking at the disk (`font_share.zig`); on Apple's systems CoreText
-  serves the fonts and nothing crosses. Not yet: the sandbox that follows.
+  serves the fonts and nothing crosses.
+- **The sandbox, on Linux** (`sandbox.zig`): the renderer unshares a user
+  namespace of its own (with a mount and network namespace it owns), chroots
+  into a root with nothing in it, and installs a seccomp filter that refuses
+  sockets. A probe at startup checks that `socket()` and `open("/etc/passwd")`
+  fail, logging what stayed open; where `unshare` is not permitted (a
+  locked-down container), the renderer says so and runs unsandboxed rather
+  than not at all. The renderer ping and its pages still draw: the channel,
+  the frame and the fonts are open before the door closes.
 
 ## Rough size
 
