@@ -10,6 +10,12 @@ const value = @import("value.zig");
 const Value = value.Value;
 const bc = @import("bytecode.zig");
 const Op = bc.Op;
+
+/// The opcode at `x`: 0.17's @enumFromInt needs the integer typed, and the
+/// tag type is where both Zig versions keep it.
+fn op(x: anytype) Op {
+    return @enumFromInt(@as(@typeInfo(Op).@"enum".tag_type, @intCast(x)));
+}
 const fr = @import("frame.zig");
 const Frame = fr.Frame;
 const objmod = @import("object.zig");
@@ -75,59 +81,59 @@ pub fn run(vm: *Vm) Error!Value {
                     bp = f.bp;
                 }
             }
-            sw: switch (@as(Op, @enumFromInt(@intCast(pc[0])))) {
+            sw: switch (@as(Op, op(pc[0]))) {
                 .undef, .null_, .true_, .false_, .hole => |o| {
                     @import("../perf_rules.zig").prof_interp_ops += 1;
                     sp[0] = literals[@intFromEnum(o) - @intFromEnum(Op.undef)];
                     sp += 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .int8 => {
                     sp[0] = Value.fromInt(@as(i8, @bitCast(pc[1])));
                     sp += 1;
                     pc += 2;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .constant => {
                     sp[0] = f.fp.constants[u32At(pc + 1)];
                     sp += 1;
                     pc += 5;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .this => {
                     sp[0] = f.this;
                     sp += 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .pop => {
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .dup => {
                     sp[0] = (sp - 1)[0];
                     sp += 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .get_loc => {
                     sp[0] = bp[u16At(pc + 1)];
                     sp += 1;
                     pc += 3;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .put_loc => {
                     sp -= 1;
                     bp[u16At(pc + 1)] = sp[0];
                     pc += 3;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .set_loc => {
                     bp[u16At(pc + 1)] = (sp - 1)[0];
                     pc += 3;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .get_loc_check => {
                     const v = bp[u16At(pc + 1)];
@@ -139,7 +145,7 @@ pub fn run(vm: *Vm) Error!Value {
                     sp[0] = v;
                     sp += 1;
                     pc += 7;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .get_env => {
                     var e = f.env.?;
@@ -148,7 +154,7 @@ pub fn run(vm: *Vm) Error!Value {
                     sp[0] = e.slots()[u16At(pc + 2)];
                     sp += 1;
                     pc += 4;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .put_env => {
                     var e = f.env.?;
@@ -157,7 +163,7 @@ pub fn run(vm: *Vm) Error!Value {
                     sp -= 1;
                     e.slots()[u16At(pc + 2)] = sp[0];
                     pc += 4;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .get_env_check => {
                     var e = f.env.?;
@@ -172,7 +178,7 @@ pub fn run(vm: *Vm) Error!Value {
                     sp[0] = v;
                     sp += 1;
                     pc += 8;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .get_global => {
                     const ic = &f.fp.ics[u32At(pc + 1)];
@@ -187,7 +193,7 @@ pub fn run(vm: *Vm) Error!Value {
                     sp[0] = v;
                     sp += 1;
                     pc += 5;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .put_global => {
                     const ic = &f.fp.ics[u32At(pc + 1)];
@@ -198,7 +204,7 @@ pub fn run(vm: *Vm) Error!Value {
                         ok(void, icache.putGlobal(vm, ic, (sp - 1)[0], f.fp.strict), &err) orelse break :dispatch;
                     }
                     pc += 5;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 inline .get_field, .get_field2 => |o| {
                     const ic = &f.fp.ics[u32At(pc + 1)];
@@ -217,7 +223,7 @@ pub fn run(vm: *Vm) Error!Value {
                         sp += 1;
                     }
                     pc += 5;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .put_field => {
                     const ic = &f.fp.ics[u32At(pc + 1)];
@@ -232,7 +238,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = v;
                     sp -= 1;
                     pc += 5;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .get_length => {
                     const v = (sp - 1)[0];
@@ -245,7 +251,7 @@ pub fn run(vm: *Vm) Error!Value {
                         (sp - 1)[0] = ok(Value, icache.getField(vm, &f.fp.ics[u32At(pc + 1)], v), &err) orelse break :dispatch;
                     }
                     pc += 5;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .get_elem => {
                     const t = (sp - 2)[0];
@@ -263,7 +269,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = r;
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .put_elem => {
                     const t = (sp - 3)[0];
@@ -284,7 +290,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 3)[0] = v;
                     sp -= 2;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .add => {
                     const a = (sp - 2)[0];
@@ -302,7 +308,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = r;
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .sub => {
                     const a = (sp - 2)[0];
@@ -320,7 +326,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = r;
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 inline .mul, .div => |o| {
                     const a = (sp - 2)[0];
@@ -335,7 +341,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = r;
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 inline .bit_and, .bit_or, .bit_xor, .shl, .sar, .shr => |o| {
                     const a = (sp - 2)[0];
@@ -360,7 +366,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = r;
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 inline .lt, .le, .gt, .ge => |o| {
                     const a = (sp - 2)[0];
@@ -391,7 +397,7 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = Value.fromBool(r);
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 inline .seq, .sne, .eq, .ne => |o| {
                     const a = (sp - 2)[0];
@@ -408,12 +414,12 @@ pub fn run(vm: *Vm) Error!Value {
                     (sp - 2)[0] = Value.fromBool(r == (o == .seq or o == .eq));
                     sp -= 1;
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .not => {
                     (sp - 1)[0] = Value.fromBool(!ops.truthy((sp - 1)[0]));
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 inline .inc, .dec => |o| {
                     const a = (sp - 1)[0];
@@ -424,11 +430,11 @@ pub fn run(vm: *Vm) Error!Value {
                         (sp - 1)[0] = ok(Value, ops.incDec(vm, a, o == .inc), &err) orelse break :dispatch;
                     }
                     pc += 1;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .jump => {
                     pc = jumpTo(pc + 5, relAt(pc + 1));
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .loop => {
                     pc = jumpTo(pc + 5, relAt(pc + 1));
@@ -438,24 +444,24 @@ pub fn run(vm: *Vm) Error!Value {
                         sync(vm, f, pc, sp);
                         ok(void, calls.interrupt(vm), &err) orelse break :dispatch;
                     }
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .jump_false => {
                     sp -= 1;
                     pc = if (ops.truthy(sp[0])) pc + 5 else jumpTo(pc + 5, relAt(pc + 1));
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .jump_true => {
                     sp -= 1;
                     pc = if (ops.truthy(sp[0])) jumpTo(pc + 5, relAt(pc + 1)) else pc + 5;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .jump_false_keep => {
                     if (ops.truthy((sp - 1)[0])) {
                         sp -= 1;
                         pc += 5;
                     } else pc = jumpTo(pc + 5, relAt(pc + 1));
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .jump_true_keep => {
                     if (ops.truthy((sp - 1)[0])) {
@@ -464,7 +470,7 @@ pub fn run(vm: *Vm) Error!Value {
                         sp -= 1;
                         pc += 5;
                     }
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .call => {
                     argc = u16At(pc + 1);
@@ -484,7 +490,7 @@ pub fn run(vm: *Vm) Error!Value {
                     const r = ok(Value, calls.callNonClosure(vm, callee, (sp - argc - 2)[0], (sp - argc)[0..argc]), &err) orelse break :dispatch;
                     sp -= argc + 1;
                     (sp - 1)[0] = r;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .new_ => {
                     argc = u16At(pc + 1);
@@ -506,7 +512,7 @@ pub fn run(vm: *Vm) Error!Value {
                     const r = ok(Value, calls.construct(vm, callee, (sp - argc)[0..argc], callee), &err) orelse break :dispatch;
                     sp -= argc + 1;
                     (sp - 1)[0] = r;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 inline .apply, .apply_new => |o| {
                     sync(vm, f, pc, sp);
@@ -536,7 +542,7 @@ pub fn run(vm: *Vm) Error!Value {
                     f = &vm.frames[vm.frame_top - 1];
                     pc = f.pc;
                     bp = f.bp;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 .initial_yield, .yield_, .yield_raw, .await_ => |o| {
                     sync(vm, f, pc, sp);
@@ -553,14 +559,14 @@ pub fn run(vm: *Vm) Error!Value {
                     f = &vm.frames[vm.frame_top - 1];
                     pc = f.pc;
                     bp = f.bp;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
                 else => |o| {
                     sync(vm, f, pc, sp);
                     ok(void, slow.exec(vm, f, o), &err) orelse break :dispatch;
                     pc = f.pc;
                     sp = vm.sp;
-                    continue :sw @enumFromInt(@intCast(pc[0]));
+                    continue :sw op(pc[0]);
                 },
             }
         }
