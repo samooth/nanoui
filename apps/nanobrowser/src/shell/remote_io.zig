@@ -15,10 +15,13 @@ const Browser = @import("browser.zig").Browser;
 /// opening tabs. Beyond it a tab's engine runs in process, as it did.
 pub const max_remotes = 6;
 
-/// The renderers running now, parked ones included.
+/// The renderers running now, parked ones and iframes included.
 pub fn remotes(b: *const Browser) usize {
     var n: usize = b.parked.items.len;
-    for (b.tabs.items) |t| n += @intFromBool(t.remote != null);
+    for (b.tabs.items) |t| {
+        n += @intFromBool(t.remote != null);
+        n += t.frame_remotes.items.len;
+    }
     return n;
 }
 
@@ -41,7 +44,30 @@ fn spawnFor(b: *Browser, t: *Tab, site_key: []const u8) void {
         std.debug.print("remote start failed: {t}\n", .{e});
         break :blk null;
     };
-    if (t.remote) |nr| nr.setSite(site_key);
+    if (t.remote) |nr| {
+        nr.setSite(site_key);
+        shareFonts(b, nr);
+    }
+}
+
+/// The fonts this process reads itself, sent to a renderer it starts: the
+/// sandbox keeps them from the disk. On Apple's systems CoreText serves them,
+/// so only the marker goes.
+fn shareFonts(b: *Browser, r: *remote_mod.Remote) void {
+    if (!ui.portable) return r.send(.fonts_done);
+    const io = b.io orelse return r.send(.fonts_done);
+    var ts = ui.TextSystem.init(b.gpa);
+    defer ts.deinit();
+    var paths: std.ArrayList([]const u8) = .empty;
+    defer paths.deinit(b.gpa);
+    ui.fontShare.filePaths(&ts, &paths) catch return r.send(.fonts_done);
+    for (paths.items) |path| {
+        const body = std.Io.Dir.cwd().readFileAlloc(io, path, b.gpa, .limited(256 << 20)) catch continue;
+        defer b.gpa.free(body);
+        var it: client.FileChunks = .{ .body = body };
+        while (it.next()) |piece| r.send(.{ .font_file = .{ .path = path, .bytes = piece.bytes, .last = piece.last } });
+    }
+    r.send(.fonts_done);
 }
 
 /// The most renderers kept for later tabs: each is a process with its
@@ -50,6 +76,9 @@ pub const max_parked = 2;
 
 /// Keeps `t`'s renderer for a later tab of its site, and lets its page go.
 pub fn park(b: *Browser, t: *Tab) void {
+    // Its iframe renderers belong to the page being let go: they stop.
+    for (t.frame_remotes.items) |f| f.stop();
+    t.frame_remotes.clearRetainingCapacity();
     const r = t.remote orelse return;
     t.remote = null;
     r.idle();
@@ -110,6 +139,124 @@ pub fn stopParked(b: *Browser) void {
     b.parked.deinit(b.gpa);
 }
 
+/// Which iframe renderer an input goes to: its owner's id and its number
+/// (numbers are per owner, as each renderer starts them at one).
+pub const FrameKey = struct { owner: u32, id: u32 };
+
+fn frameKey(fr: *const remote_mod.FrameRemote) FrameKey {
+    return .{ .owner = fr.owner.id, .id = fr.id };
+}
+
+fn frameByKey(t: *Tab, k: ?FrameKey) ?*remote_mod.FrameRemote {
+    const key = k orelse return null;
+    for (t.frame_remotes.items) |fr| {
+        if (fr.owner.id == key.owner and fr.id == key.id) return fr;
+    }
+    return null;
+}
+
+/// A renderer for an iframe, asked by its parent: one process for the
+/// iframe's site, drawing at its box. The parent is told when it can't be.
+fn createFrame(b: *Browser, t: *Tab, owner: *remote_mod.Remote, ask: client.FrameBox) void {
+    const io = b.io orelse return owner.send(.{ .frame_failed = ask.id });
+    for (t.frame_remotes.items) |fr| if (fr.owner == owner and fr.id == ask.id) return;
+    if (remotes(b) >= max_remotes) return owner.send(.{ .frame_failed = ask.id });
+    const w: u32 = @intFromFloat(@max(1, ask.rect.w));
+    const h: u32 = @intFromFloat(@max(1, ask.rect.h));
+    const remote = remote_mod.Remote.start(b.gpa, io, w, h, b, woke) catch return owner.send(.{ .frame_failed = ask.id });
+    var buf: [512]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const site_key = @import("../site.zig").key(fba.allocator(), ask.url) catch "";
+    remote.setSite(site_key);
+    shareFonts(b, remote);
+    remote.send(.{ .navigate = .{ .url = ask.url } });
+    const fr = b.gpa.create(remote_mod.FrameRemote) catch {
+        remote.stop();
+        return owner.send(.{ .frame_failed = ask.id });
+    };
+    fr.* = .{ .id = ask.id, .owner = owner, .remote = remote, .rect = ask.rect };
+    t.frame_remotes.append(b.gpa, fr) catch {
+        fr.stop();
+        return owner.send(.{ .frame_failed = ask.id });
+    };
+}
+
+/// Takes a frame renderer out of its tab: it stops, and the frames it owned
+/// stop with it.
+fn dropFrame(t: *Tab, fr: *remote_mod.FrameRemote) void {
+    for (t.frame_remotes.items, 0..) |x, i| if (x == fr) {
+        _ = t.frame_remotes.orderedRemove(i);
+        break;
+    };
+    var i: usize = 0;
+    while (i < t.frame_remotes.items.len) {
+        const other = t.frame_remotes.items[i];
+        if (other.owner != fr.remote) {
+            i += 1;
+            continue;
+        }
+        dropFrame(t, other);
+    }
+    fr.stop();
+}
+
+/// What an iframe's renderer says. Its page is the whole of its process, so
+/// what a tab's messages do, they do for it:
+fn fromFrame(b: *Browser, t: *Tab, fr: *remote_mod.FrameRemote, msg: client.Message) void {
+    const r = fr.remote;
+    switch (msg) {
+        .navigate => |to| {
+            if (to.new_tab) {
+                b.newTab(to.url) catch {};
+                return;
+            }
+            var buf: [512]u8 = undefined;
+            var fba = std.heap.FixedBufferAllocator.init(&buf);
+            const key = @import("../site.zig").key(fba.allocator(), to.url) catch "";
+            if (r.serves(key)) return r.send(.{ .navigate = .{ .url = to.url, .post = to.post, .body = to.body } });
+            // Another site in the iframe: one renderer serves one site, so it
+            // gets another (its own frames go with the old one).
+            const io = b.io orelse return;
+            const shape = r.frame.shape();
+            const nr = remote_mod.Remote.start(b.gpa, io, shape.width, shape.height, b, woke) catch return;
+            nr.setSite(key);
+            nr.send(.{ .navigate = .{ .url = to.url, .post = to.post, .body = to.body } });
+            var i: usize = 0;
+            while (i < t.frame_remotes.items.len) {
+                const other = t.frame_remotes.items[i];
+                if (other.owner != r) {
+                    i += 1;
+                    continue;
+                }
+                dropFrame(t, other);
+            }
+            fr.remote = nr;
+            r.stop();
+        },
+        .loaded => |l| {
+            r.loading = false;
+            r.setUrl(l.url);
+            r.setTitle(l.title);
+            fr.owner.send(.{ .frame_loaded = fr.id });
+        },
+        .url_changed => |u| r.setUrl(u.url),
+        .fetch => |f| startFetch(b, r.id, f),
+        .read_file => |f| answerFile(b, r.id, f),
+        // A frame's frames, as a page's: they nest.
+        .frame_create => |ask| createFrame(b, t, r, ask),
+        .frame_rect => |f| for (t.frame_remotes.items) |x| if (x.owner == r and x.id == f.id) {
+            x.rect = f.rect;
+            break;
+        },
+        .frame_destroy => |id| for (t.frame_remotes.items) |x| if (x.owner == r and x.id == id) {
+            dropFrame(t, x);
+            break;
+        },
+        .redraw, .history => {},
+    }
+    b.dirty = true;
+}
+
 /// A message came outside a frame: draw one, which reads it.
 pub fn woke(ctx: ?*anyopaque) callconv(.c) void {
     const r: *remote_mod.Remote = @ptrCast(@alignCast(ctx.?));
@@ -124,6 +271,12 @@ pub fn drain(b: *Browser, t: *Tab) void {
     while (t.remote) |r| {
         const msg = r.next(&buf) orelse break;
         fromRemote(b, t, msg);
+    }
+    // Its iframes' renderers, each a page of its own.
+    var i: usize = 0;
+    while (i < t.frame_remotes.items.len) {
+        const fr = t.frame_remotes.items[i];
+        if (fr.remote.next(&buf)) |msg| fromFrame(b, t, fr, msg) else i += 1;
     }
 }
 
@@ -150,6 +303,16 @@ pub fn fromRemote(b: *Browser, t: *Tab, msg: client.Message) void {
         },
         .fetch => |f| startFetch(b, r.id, f),
         .read_file => |f| answerFile(b, r.id, f),
+        // Its cross-site iframes run in renderers of their own.
+        .frame_create => |ask| createFrame(b, t, r, ask),
+        .frame_rect => |f| for (t.frame_remotes.items) |fr| if (fr.owner == r and fr.id == f.id) {
+            fr.rect = f.rect;
+            break;
+        },
+        .frame_destroy => |id| for (t.frame_remotes.items) |fr| if (fr.owner == r and fr.id == id) {
+            dropFrame(t, fr);
+            break;
+        },
         .redraw, .history => {},
     }
     b.dirty = true;
@@ -167,12 +330,13 @@ pub fn view(b: *Browser, c: *ui.Context, t: *Tab, r0: *remote_mod.Remote, x: f32
             r = t.remote orelse return;
         }
     }
+    // The page's box: what the renderer drew, and over it its iframes in
+    // renderers of their own, each where the parent placed it.
+    _ = c.open(.{ .absolute = true, .offset = .{ .x = x, .y = y }, .width = .{ .px = w }, .height = .{ .px = h }, .clip = true }, "remote frame");
+    defer c.end();
     const hdr = r.frame.header();
     if (hdr.width > 0 and hdr.height > 0) {
-        // Where the page goes, exactly: an image in the flow would sit a
-        // couple of points in.
-        _ = c.open(.{ .absolute = true, .offset = .{ .x = x, .y = y }, .width = .{ .px = w }, .height = .{ .px = h } }, "remote frame");
-        var key_buf: [40]u8 = undefined;
+        var key_buf: [48]u8 = undefined;
         _ = ui.image(c, .{
             .key = r.key(&key_buf),
             .source = .{ .pixels = .{ .bgra = r.frame.pixels(), .width = hdr.width, .height = hdr.height, .stride = hdr.stride } },
@@ -180,18 +344,106 @@ pub fn view(b: *Browser, c: *ui.Context, t: *Tab, r0: *remote_mod.Remote, x: f32
             .scale = 1,
             .radius = 0,
         });
-        c.end();
     }
     // One box over it takes the input, as the page's own boxes would.
     const area = c.open(.{
         .absolute = true,
-        .offset = .{ .x = x, .y = y },
         .width = .{ .px = w },
         .height = .{ .px = h },
     }, "remote");
     _ = c.interact(area, .{ .focusable = true, .text = true });
-    forwardInput(b, r, c, x, y);
+    routeInput(b, t, r, c, area, x, y);
     c.end();
+    framesView(b, t, r, c);
+}
+
+/// The iframe renderers of `owner` over its frame, each at its box and with
+/// its own frames nested inside it: the box clips, as the iframe does.
+fn framesView(b: *Browser, t: *Tab, owner: *remote_mod.Remote, c: *ui.Context) void {
+    for (t.frame_remotes.items) |fr| {
+        if (fr.owner != owner) continue;
+        const r = fr.rect;
+        if (r.w <= 0 or r.h <= 0) continue;
+        // Its viewport is its box: the mapping is re-shaped to it.
+        const want: shm.Shape = .{ .width = @intFromFloat(@max(1, r.w)), .height = @intFromFloat(@max(1, r.h)) };
+        const now = fr.remote.frame.shape();
+        if (now.width != want.width or now.height != want.height) _ = fr.remote.reshape(want);
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = r.x, .y = r.y }, .width = .{ .px = r.w }, .height = .{ .px = r.h }, .clip = true }, "frame remote");
+        const hdr = fr.remote.frame.header();
+        if (hdr.width > 0 and hdr.height > 0) {
+            var key_buf: [48]u8 = undefined;
+            _ = ui.image(c, .{
+                .key = fr.remote.key(&key_buf),
+                .source = .{ .pixels = .{ .bgra = fr.remote.frame.pixels(), .width = hdr.width, .height = hdr.height, .stride = hdr.stride } },
+                .box = .{ .w = r.w, .h = r.h },
+                .scale = 1,
+                .radius = 0,
+            });
+        }
+        framesView(b, t, fr.remote, c);
+        c.end();
+    }
+}
+
+/// The deepest iframe renderer under the pointer, each one on the way given
+/// its place in the window.
+fn frameUnder(t: *Tab, owner: *remote_mod.Remote, ox: f32, oy: f32, px: f32, py: f32) ?*remote_mod.FrameRemote {
+    var found: ?*remote_mod.FrameRemote = null;
+    for (t.frame_remotes.items) |fr| {
+        if (fr.owner != owner) continue;
+        const x = ox + fr.rect.x;
+        const y = oy + fr.rect.y;
+        if (px < x or py < y or px >= x + fr.rect.w or py >= y + fr.rect.h) continue;
+        fr.origin = .{ .x = x, .y = y };
+        found = fr;
+        if (frameUnder(t, fr.remote, x, y, px, py)) |deep| found = deep;
+    }
+    return found;
+}
+
+/// Which renderer the input goes to: the deepest iframe under the pointer for
+/// the pointer (the one it was pressed in while it is held), and the one it
+/// was last pressed in for text and keys; the tab's page when none was.
+fn routeInput(b: *Browser, t: *Tab, r: *remote_mod.Remote, c: *ui.Context, area: u32, ox: f32, oy: f32) void {
+    const target = frameUnder(t, r, ox, oy, c.input.mouse.x, c.input.mouse.y);
+    if (c.input.pressed) {
+        b.frame_focus = if (target) |f| frameKey(f) else null;
+        b.frame_mouse = b.frame_focus;
+        b.mouse_held = true;
+    }
+    const under = if (b.mouse_held) frameByKey(t, b.frame_mouse) else target;
+    if (under) |fr| {
+        sendPointer(fr.remote, c, fr.origin.x, fr.origin.y);
+    } else if (c.hot == area or (b.mouse_held and b.frame_mouse == null)) {
+        sendPointer(r, c, ox, oy);
+    }
+    if (c.input.released) b.mouse_held = false;
+    // Text and keys go where the last press did, or to the current tab's page:
+    // in a split, one page hears them, not both.
+    const owner = frameByKey(t, b.frame_focus);
+    const keys_here = if (b.frame_focus != null) owner != null else b.live() == t;
+    if (keys_here) {
+        if (owner) |fr| sendKeys(fr.remote, c) else sendKeys(r, c);
+    }
+}
+
+/// The pointer part of the input, in the page's own points.
+fn sendPointer(r: *remote_mod.Remote, c: *ui.Context, ox: f32, oy: f32) void {
+    const in = &c.input;
+    const at: remote_mod.Point = .{ .x = in.mouse.x - ox, .y = in.mouse.y - oy };
+    if (in.pressed) r.send(.{ .pointer = .{ .kind = .down, .x = at.x, .y = at.y } });
+    if (in.released) r.send(.{ .pointer = .{ .kind = .up, .x = at.x, .y = at.y } });
+    if (r.last_mouse.x != at.x or r.last_mouse.y != at.y) {
+        r.send(.{ .pointer = .{ .kind = .move, .x = at.x, .y = at.y } });
+        r.last_mouse = at;
+    }
+}
+
+/// Typed text and keys, to the renderer that has the keyboard.
+fn sendKeys(r: *remote_mod.Remote, c: *ui.Context) void {
+    const in = &c.input;
+    if (in.chars.len > 0) r.send(.{ .text = in.chars });
+    if (in.key) |k| if (keyOf(k)) |name| r.send(.{ .key = name });
 }
 
 /// A request from the renderer: nanoui.http does it here, in the process
@@ -259,13 +511,12 @@ fn fetched(k: *Fetched, res: nanoui.http.Response) void {
     sendTo(k.browser, k.remote_id, .{ .fetch_done = out });
 }
 
-/// To the renderer `remote_id`, if the tab holding it still exists.
+/// To the renderer `remote_id`, if the tab holding it still exists: the
+/// tab's own, or one of its iframes'.
 fn sendTo(b: *Browser, remote_id: u32, msg: client.WindowMessage) void {
     for (b.tabs.items) |t| {
-        const r = t.remote orelse continue;
-        if (r.id != remote_id) continue;
-        r.send(msg);
-        return;
+        if (t.remote) |r| if (r.id == remote_id) return r.send(msg);
+        for (t.frame_remotes.items) |fr| if (fr.remote.id == remote_id) return fr.remote.send(msg);
     }
 }
 
@@ -290,6 +541,9 @@ fn restart(b: *Browser, t: *Tab, want: shm.Shape) void {
     const old = t.remote orelse return;
     const url = b.gpa.dupe(u8, t.url()) catch return;
     defer b.gpa.free(url);
+    // Its iframe renderers were the old page's: they stop with it.
+    for (t.frame_remotes.items) |f| f.stop();
+    t.frame_remotes.clearRetainingCapacity();
     t.remote = null;
     old.stop();
     const w = want.width + want.width / 2;
@@ -299,21 +553,6 @@ fn restart(b: *Browser, t: *Tab, want: shm.Shape) void {
         _ = nr.reshape(want);
         if (url.len > 0) nr.send(.{ .navigate = .{ .url = url } });
     }
-}
-
-/// The window's input, in the page's own points, sent to its renderer.
-pub fn forwardInput(b: *Browser, r: *remote_mod.Remote, c: *ui.Context, ox: f32, oy: f32) void {
-    _ = b;
-    const in = &c.input;
-    const at: remote_mod.Point = .{ .x = in.mouse.x - ox, .y = in.mouse.y - oy };
-    if (in.pressed) r.send(.{ .pointer = .{ .kind = .down, .x = at.x, .y = at.y } });
-    if (in.released) r.send(.{ .pointer = .{ .kind = .up, .x = at.x, .y = at.y } });
-    if (r.last_mouse.x != at.x or r.last_mouse.y != at.y) {
-        r.send(.{ .pointer = .{ .kind = .move, .x = at.x, .y = at.y } });
-        r.last_mouse = at;
-    }
-    if (in.chars.len > 0) r.send(.{ .text = in.chars });
-    if (in.key) |k| if (keyOf(k)) |name| r.send(.{ .key = name });
 }
 
 pub fn keyOf(k: ui.Key) ?client.WindowMessage.Key {

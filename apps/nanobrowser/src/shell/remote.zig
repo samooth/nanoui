@@ -7,7 +7,6 @@ const nanoui = @import("nanoui");
 const client = @import("../client.zig");
 const transport = @import("../transport.zig");
 const shm = @import("../shm.zig");
-
 pub const Point = struct { x: f32, y: f32 };
 
 var next_id: u32 = 1;
@@ -107,7 +106,7 @@ pub const Remote = struct {
 
     /// A name for the frame as it is: an image is cached by its key.
     pub fn key(r: *Remote, out: []u8) []const u8 {
-        return std.fmt.bufPrint(out, "renderer-frame-{d}", .{@as(*const Remote, r).frame.header().epoch}) catch "renderer-frame";
+        return std.fmt.bufPrint(out, "renderer-frame-{d}-{d}", .{ r.id, @as(*const Remote, r).frame.header().epoch }) catch "renderer-frame";
     }
 
     /// The view the page draws: false when the mapping is too small and a
@@ -159,5 +158,26 @@ pub const Remote = struct {
         r.setTitle("");
         r.last_mouse = .{ .x = -1e6, .y = -1e6 };
         return true;
+    }
+};
+
+/// An iframe in a renderer of its own (OOPIF), as the browser keeps it: the
+/// number its parent knows it by, the renderer, and where the parent placed
+/// it in its own points.
+pub const FrameRemote = struct {
+    id: u32,
+    /// The renderer whose page draws the iframe's box (a tab's, or another
+    /// frame's: frames nest).
+    owner: *Remote,
+    remote: *Remote,
+    /// Where it is in the window, as last told; a 0 size is not shown.
+    rect: client.Rect = .{},
+    /// Where that is in the window, while the pointer walks the frames.
+    origin: Point = .{ .x = 0, .y = 0 },
+
+    pub fn stop(f: *FrameRemote) void {
+        const gpa = f.remote.gpa;
+        f.remote.stop();
+        gpa.destroy(f);
     }
 };

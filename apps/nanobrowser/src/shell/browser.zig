@@ -11,6 +11,7 @@ const remote_mod = @import("remote.zig");
 const remote_io = @import("remote_io.zig");
 const Tab = @import("tab.zig").Tab;
 const strip = @import("strip.zig");
+const overlays = @import("overlays.zig");
 const omnibox = @import("omnibox.zig");
 const switcher = @import("switcher.zig");
 const address = @import("address.zig");
@@ -70,6 +71,11 @@ pub const Browser = struct {
     /// Renderers of closed tabs, kept for a later tab of their site
     /// (`remote_io.park`), and stopped with the app.
     parked: std.ArrayList(*remote_mod.Remote) = .empty,
+    /// The iframe renderer with the keyboard (the page's when null), and the
+    /// one the pointer was pressed in while a button is held.
+    frame_focus: ?remote_io.FrameKey = null,
+    frame_mouse: ?remote_io.FrameKey = null,
+    mouse_held: bool = false,
     /// The event loop's I/O, for a renderer's process: null in tests.
     io: ?std.Io = null,
     /// A tab's engine runs in a renderer process (NANOBROWSER_REMOTE).
@@ -155,6 +161,8 @@ pub const Browser = struct {
         switch (msg) {
             // A local engine has the network and the files itself.
             .fetch, .read_file => {},
+            // Only a renderer process splits frames, and it keeps them.
+            .frame_create, .frame_rect, .frame_destroy => {},
             .navigate => |to| {
                 if (to.new_tab) {
                     b.newTab(to.url) catch {};
@@ -212,7 +220,7 @@ pub const Browser = struct {
         return null;
     }
 
-    fn live(b: *Browser) ?*Tab {
+    pub fn live(b: *Browser) ?*Tab {
         return if (b.current < b.tabs.items.len) b.tabs.items[b.current] else null;
     }
 
@@ -348,7 +356,7 @@ pub const Browser = struct {
             b.pageIn(c, other, half + 0.5, top, w - half - 0.5, h, true);
             _ = c.leaf(.{ .absolute = true, .fixed = true, .offset = .{ .x = half - 0.5, .y = top }, .width = .{ .px = 1 }, .height = .{ .px = h }, .background = p.hairline }, .none, "divider");
         } else if (b.live()) |t| b.pageIn(c, t, 0, top, w, h, false);
-        if (b.find_open) b.findBar(c, top);
+        if (b.find_open) overlays.findBar(b, c, top);
         if (b.menu_open) b.menuView(c, top);
         if (b.finder.showing) b.switcherView(c, top, h);
         if (b.address_open) if (b.live()) |t| {
@@ -532,43 +540,7 @@ pub const Browser = struct {
     }
 
     fn switcherView(b: *Browser, c: *ui.Context, top: f32, h: f32) void {
-        const titles = c.alloc().alloc(switcher.Row, b.tabs.items.len) catch return;
-        for (b.tabs.items, titles) |t, *row| row.* = .{ .title = t.title(), .url = t.url() };
-        if (b.finder.view(c, 0, top, c.size.w, h, titles)) |i| {
-            b.current = i;
-            c.changed = true;
-        }
-    }
-
-    fn findBar(b: *Browser, c: *ui.Context, top: f32) void {
-        const p = theme.of(c);
-        const t = b.live() orelse return;
-        const page = t.renderer.page orelse return;
-        _ = c.open(.{
-            .absolute = true,
-            .fixed = true,
-            .offset = .{ .x = c.size.w - 340, .y = top + 10 },
-            .width = .{ .px = 320 },
-            .direction = .row,
-            .gap = 8,
-            .padding = .xy(14, 8),
-            .radius = 12,
-            .align_items = .center,
-            .background = p.ground,
-            .border = p.hairline,
-            .shadow = .{ .color = .{ .a = 0.08 }, .blur = 18, .y = 6 },
-            .layer = 1,
-        }, "find");
-        defer c.end();
-        @import("../perf_rules.zig").preFocus(&c.focus, &b.find_wants_focus, c.peekId("find-field"));
-        ui.key(c, "find-field");
-        const r = ui.textField(c, &b.find_field, .{ .placeholder = "Find on page", .width = .fill, .size = 13, .bare = true, .select_all_on_focus = true, .color = p.ink, .placeholder_color = p.muted });
-        if (r.changed) page.findText(b.find_field.text());
-        if (r.submitted) {
-            page.findStep(1);
-            c.changed = true;
-        }
-        ui.textf(c, .{ .size = 12, .color = p.muted }, "{d}", .{page.findCount()});
+        overlays.switcher(c, b, top, h);
     }
 
     /// The window's title follows the live page.

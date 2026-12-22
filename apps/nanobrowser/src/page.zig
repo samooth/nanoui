@@ -129,6 +129,9 @@ pub const Page = struct {
     /// Its `<iframe>`s, and when it is in one, that one.
     frames: frames_mod.Frames = .{},
     frame: ?*frames_mod.Frame = null,
+    /// Set on a renderer's top page: cross-site frames get a process of
+    /// their own (OOPIF), and this is how it is asked for (`frames.zig`).
+    oopif: ?*const frames_mod.Oopif = null,
     /// The worker this page is the scripts of: it has no window and draws nothing.
     worker: ?*@import("web/api_worker.zig").Worker = null,
     /// The workers its scripts started.

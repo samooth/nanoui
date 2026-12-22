@@ -11,6 +11,9 @@ const Page = @import("page.zig").Page;
 const client = @import("client.zig");
 const transport = @import("transport.zig");
 const shm = @import("shm.zig");
+const frames_mod = @import("frames.zig");
+const layout = @import("layout/layout.zig");
+const box = @import("layout/box.zig");
 
 /// Runs a renderer mode if `args` asks for one; true then (nothing else
 /// should run: no window, no display).
@@ -184,6 +187,7 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     nanoui.runFor(0.001);
     _ = @import("sandbox.zig").enterAndCheck();
     var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch, .frame = frame };
+    engine.oopif_iface = .{ .ctx = &engine, .create = oopifCreate, .destroy = oopifDestroy, .rect = oopifRect };
     // Points, as the window measures: a frame's pixels are its points.
     const size = frame.shape();
     try engine.tester.init(gpa, .init(&engine, Engine.view), .{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height), .scale = 1 });
@@ -195,6 +199,7 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     defer engine.freeFonts(gpa);
     defer engine.tester.deinit();
     defer engine.retired.deinit(gpa);
+    defer engine.oopif.frames.deinit(gpa);
     defer engine.freeRetired();
     defer {
         for (engine.retired.items) |p| p.pending = 0;
@@ -229,6 +234,10 @@ const Engine = struct {
     frame: shm.Frame,
     page: ?*Page = null,
     retired: std.ArrayList(*Page) = .empty,
+    /// Cross-site frames in renderers of their own (OOPIF): their numbers
+    /// and the frames here they stand for, and how it is asked for.
+    oopif: Oopif = .{},
+    oopif_iface: frames_mod.Oopif = undefined,
     /// Something changed since the last frame was published.
     dirty: bool = false,
     /// The font file coming: its path, the pieces so far, and every one
@@ -239,7 +248,26 @@ const Engine = struct {
 
     fn view(e: *Engine, c: *ui.Context) void {
         e.freeRetired();
-        if (e.page) |p| p.view(c, .{ .x = 0, .y = 0, .w = c.size.w, .h = c.size.h });
+        if (e.page) |p| {
+            p.view(c, .{ .x = 0, .y = 0, .w = c.size.w, .h = c.size.h });
+            // Where its frames in other processes are now: the browser draws them there.
+            if (!p.dead) e.noteRects(p, c.frame);
+        }
+    }
+
+    /// The rectangles of the frames in other processes, sent when they change
+    /// (a frame not placed this one is told as hidden).
+    fn noteRects(e: *Engine, p: *Page, now: u64) void {
+        for (p.frames.list.items) |f| {
+            if (f.remote_id != 0) {
+                const r: box.Rect = if (f.rect_seen == now) f.rect else .{};
+                if (!std.meta.eql(r, f.sent_rect)) {
+                    f.sent_rect = r;
+                    sendRect(e, f.remote_id, r);
+                }
+            }
+            if (f.page) |c| e.noteRects(c, now);
+        }
     }
 
     /// A frame, and if anything changed, its pixels published.
@@ -297,9 +325,26 @@ const Engine = struct {
         const e: *Engine = @ptrCast(@alignCast(ctx));
         // It asked to be drawn: the frame after this one publishes.
         if (msg == .redraw) e.dirty = true;
+        e.sendMsg(msg);
+    }
+
+    /// A message to the browser, on its channel (no page behind it).
+    fn sendMsg(e: *Engine, msg: client.Message) void {
         const bytes = client.encode(e.gpa, 0, msg) catch return;
         defer e.gpa.free(bytes);
         e.ch.send(bytes) catch {};
+    }
+
+    /// The browser couldn't give that iframe a renderer: it loads here,
+    /// as a frame did before, and is not asked for again while it shows this.
+    fn frameFailed(e: *Engine, id: u32) void {
+        const f = e.oopif.frames.get(id) orelse return;
+        _ = e.oopif.frames.remove(id);
+        f.remote_id = 0;
+        f.remote_refused = true;
+        f.loading = false;
+        frames_mod.start(f);
+        e.dirty = true;
     }
 
     fn uiContext(ctx: *anyopaque) ?*ui.Context {
@@ -328,6 +373,7 @@ const Engine = struct {
         e.page = null;
         const p = Page.create(e.gpa, e.host()) catch return;
         e.page = p;
+        p.oopif = &e.oopif_iface;
         p.load(req.url, .{ .method = if (req.post) "POST" else "GET", .body = req.body });
         var waited: u32 = 0;
         while (waited < 2000) : (waited += 1) {
@@ -367,6 +413,10 @@ const Engine = struct {
             // next draws uses them (one frame, not one per piece).
             .font_file => |f| return e.fontFile(f),
             .fonts_done => return ui.fontShare.withoutSystemFonts(e.tester.text),
+            // No renderer for that iframe: it loads in this process instead.
+            .frame_failed => |id| return e.frameFailed(id),
+            // Its page loaded: its element hears `load`, and may change this one.
+            .frame_loaded => |id| if (e.oopif.frames.get(id)) |f| frames_mod.remoteLoaded(f),
             .key => |k| c.input.key = switch (k) {
                 .enter => .enter,
                 .backspace => .backspace,
@@ -398,3 +448,42 @@ const Engine = struct {
         e.frame.publish();
     }
 };
+
+/// The frames this renderer hosts in other processes: their numbers (the
+/// browser's handles) and the frames here they stand for.
+const Oopif = struct {
+    next: u32 = 1,
+    frames: std.AutoHashMapUnmanaged(u32, *frames_mod.Frame) = .empty,
+};
+
+fn oopifCreate(ctx: *anyopaque, f: *frames_mod.Frame, url: []const u8) bool {
+    const e: *Engine = @ptrCast(@alignCast(ctx));
+    const id = e.oopif.next;
+    e.oopif.next +%= 1;
+    if (e.oopif.next == 0) e.oopif.next = 1;
+    e.oopif.frames.put(e.gpa, id, f) catch return false;
+    f.remote_id = id;
+    e.sendMsg(.{ .frame_create = .{ .id = id, .url = url, .rect = placedRect(f) } });
+    return true;
+}
+
+fn oopifDestroy(ctx: *anyopaque, id: u32) void {
+    const e: *Engine = @ptrCast(@alignCast(ctx));
+    _ = e.oopif.frames.remove(id);
+    e.sendMsg(.{ .frame_destroy = id });
+}
+
+fn oopifRect(ctx: *anyopaque, id: u32, r: box.Rect) void {
+    const e: *Engine = @ptrCast(@alignCast(ctx));
+    sendRect(e, id, r);
+}
+
+fn sendRect(e: *Engine, id: u32, r: box.Rect) void {
+    e.sendMsg(.{ .frame_rect = .{ .id = id, .rect = .{ .x = r.x, .y = r.y, .w = r.w, .h = r.h } } });
+}
+
+/// Where the iframe is in its page's viewport now: layout's box, less the scroll.
+fn placedRect(f: *frames_mod.Frame) client.Rect {
+    const r = layout.rectOf(f.node) orelse return .{};
+    return .{ .x = r.x, .y = r.y - f.owner.scrollY(), .w = r.w, .h = r.h };
+}

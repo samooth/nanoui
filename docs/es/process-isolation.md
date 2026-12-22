@@ -328,9 +328,19 @@ tests.
   aparca para otra pestaña de ese sitio (su página se resetea a una en
   blanco antes, y solo se toma cuando esa página en blanco ha cargado, para
   que nada de la pestaña vieja llegue después): se guardan dos, más se
-  paran. Aún no: un iframe de otro origen en su propio proceso, grupos de
-  contextos de navegación, ni dos pestañas compartiendo un renderizador a la
-  vez.
+  paran. Un iframe de otro sitio también se separa (OOPIF): su renderizador
+  pide al navegador un proceso para él (`frame_create`, con dónde está;
+  `frame_rect` según el layout lo mueve; `frame_destroy` cuando se va), el
+  navegador arranca uno para el sitio del frame, dibuja sus píxeles sobre la
+  página en el rectángulo que el padre indica y enruta ahí el puntero y el
+  teclado (el frame más profundo bajo ellos se los queda); el renderizador
+  del iframe se para con su pestaña o cuando el frame se va, y cuenta para el
+  mismo tope. Las fuentes van ahora a cada renderizador que el navegador
+  arranca, pestaña o frame: el sandbox se las esconde del disco. Aún no:
+  grupos de contextos de navegación, dos pestañas compartiendo un
+  renderizador a la vez, ni `window.parent` y `postMessage` a través del
+  proceso de un frame (el `parent` del hijo aún es él mismo); un frame se
+  dibuja sobre el contenido de su padre, no en su orden z.
 
 ## Tamaño aproximado
 

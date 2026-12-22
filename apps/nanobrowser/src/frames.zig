@@ -34,6 +34,15 @@ pub const Frame = struct {
     owner: *Page,
     node: *dom.Node,
     page: ?*Page = null,
+    /// Its renderer in another process (OOPIF), as the browser knows it; 0
+    /// while its page is in this one.
+    remote_id: u32 = 0,
+    /// The rectangle last told to the browser, and the frame that placed it
+    /// (a frame not placed this one is hidden).
+    sent_rect: box.Rect = .{},
+    rect_seen: u64 = 0,
+    /// The browser had no renderer for it: it loads in process instead.
+    remote_refused: bool = false,
     /// What it was last told to show: its `src` or `srcdoc` as written.
     wanted: []const u8 = "",
     srcdoc: bool = false,
@@ -47,6 +56,19 @@ pub const Frame = struct {
     /// The number scripts know this frame's window by, once they have one (`api_frames.zig`).
     window_id: u32 = 0,
     sandbox: Sandbox = .{},
+};
+
+/// What the renderer process does with a cross-site frame: asks the browser
+/// for a renderer of its own for it, keeps it where the layout puts it, and
+/// lets it go when the iframe does.
+pub const Oopif = struct {
+    ctx: *anyopaque,
+    /// Told to make one for `f`, which shows `url`; false when it couldn't.
+    create: *const fn (ctx: *anyopaque, f: *Frame, url: []const u8) bool,
+    /// The iframe left (or navigated): the renderer `id` goes.
+    destroy: *const fn (ctx: *anyopaque, id: u32) void,
+    /// Where the iframe is now, in the viewport's points.
+    rect: *const fn (ctx: *anyopaque, id: u32, r: box.Rect) void,
 };
 
 pub const Frames = struct {
@@ -104,6 +126,9 @@ fn childSend(ctx: *anyopaque, page: *Page, msg: @import("client.zig").Message) v
     const f = frameFrom(ctx);
     switch (msg) {
         .fetch, .read_file => {},
+        // A frame of another site in another process is the renderer's to ask
+        // for (`Page.oopif`), not this host's.
+        .frame_create, .frame_rect, .frame_destroy => {},
         .navigate => |to| {
             if (to.new_tab) {
                 if (f.sandbox.popups) f.owner.host.send(f.owner.host.ctx, f.owner, .{ .navigate = to });
@@ -161,6 +186,14 @@ fn wantedOf(n: *const dom.Node) struct { text: []const u8, srcdoc: bool } {
 }
 
 fn detach(f: *Frame) void {
+    // A frame in another process: its renderer is the browser's, told to go.
+    if (f.remote_id != 0) {
+        if (topOf(f.owner).oopif) |op| op.destroy(op.ctx, f.remote_id);
+        f.remote_id = 0;
+        f.sent_rect = .{};
+        f.loading = false;
+        f.load_told = false;
+    }
     // A queued load belongs to the old document, not the frame's next URL.
     // In particular, about:blank must not start a newly assigned onload early.
     if (f.owner.js) |w| {
@@ -203,6 +236,34 @@ fn connected(n: *const dom.Node) bool {
     return false;
 }
 
+fn isWeb(url: []const u8) bool {
+    return std.ascii.startsWithIgnoreCase(url, "http://") or std.ascii.startsWithIgnoreCase(url, "https://");
+}
+
+/// Whether `url` is another site than the page's (`site.zig`'s key): only
+/// web addresses split, as a data:, srcdoc or about:blank frame carries the
+/// parent's document in all but name.
+fn crossSite(o: *Page, url: []const u8) bool {
+    if (!isWeb(url) or !isWeb(o.final_url)) return false;
+    var buf: [1024]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const a = fba.allocator();
+    const mine = @import("site.zig").key(a, o.final_url) catch return false;
+    const theirs = @import("site.zig").key(a, url) catch return false;
+    return !std.mem.eql(u8, mine, theirs);
+}
+
+/// The browser's renderer for a frame says its page loaded: its element
+/// hears `load`, as a local child's would.
+pub fn remoteLoaded(f: *Frame) void {
+    f.loading = false;
+    if (!f.load_told) {
+        f.load_told = true;
+        @import("web/web.zig").imageDone(f.owner, f.node, true);
+    }
+    f.owner.redraw();
+}
+
 /// An iframe seen in the document: it gets a frame, and what it now asks for.
 pub fn note(p: *Page, n: *dom.Node) void {
     const w = wantedOf(n);
@@ -211,6 +272,7 @@ pub fn note(p: *Page, n: *dom.Node) void {
             f.wanted = p.arena().dupe(u8, w.text) catch return;
             f.srcdoc = w.srcdoc;
             f.navigated = false;
+            f.remote_refused = false;
             f.sandbox = parseSandbox(n);
             detach(f);
             f.load_told = false;
@@ -311,7 +373,7 @@ fn depthOf(p: *const Page) u32 {
 
 /// Gives the frame a page and starts it on what it wants.
 pub fn start(f: *Frame) void {
-    if (f.page != null) return;
+    if (f.page != null or f.remote_id != 0) return;
     const o = f.owner;
     if (o.dead or depthOf(o) + 1 >= max_depth) return;
     if (f.srcdoc) {
@@ -376,6 +438,20 @@ fn begin(f: *Frame, url: []const u8, req: Page.Load, srcdoc: ?[]const u8) void {
     // The page embedding it says where frames may come from (about:blank and
     // srcdoc inherit it instead, and are no request of their own).
     if (srcdoc == null and !std.mem.eql(u8, url, "about:blank") and !o.allows(.frame, url)) return;
+    // Another site's frame gets a renderer of its own, in another process,
+    // when this renderer can ask for one. No box yet: no process, and it is
+    // tried again when the layout gives it one.
+    if (srcdoc == null and !f.remote_refused and crossSite(o, url)) {
+        if (layout.rectOf(f.node) != null) {
+            if (topOf(o).oopif) |op| {
+                if (op.create(op.ctx, f, url)) {
+                    f.loading = true;
+                    f.load_told = false;
+                    return;
+                }
+            }
+        } else return;
+    }
     const child = Page.create(o.gpa, hostOf(f)) catch return;
     child.frame = f;
     child.dark = o.dark;

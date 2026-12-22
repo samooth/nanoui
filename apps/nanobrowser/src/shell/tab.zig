@@ -19,6 +19,9 @@ pub const Tab = struct {
     /// The engine in another process, when it is: then there is no local
     /// page, and what it says comes as messages.
     remote: ?*remote_mod.Remote = null,
+    /// Its iframes in renderers of their own (OOPIF), each drawn over the
+    /// page where the parent placed it.
+    frame_remotes: std.ArrayList(*remote_mod.FrameRemote) = .empty,
     history: std.ArrayList(Entry) = .empty,
     /// Which entry shows.
     at: usize = 0,
@@ -32,6 +35,8 @@ pub const Tab = struct {
     }
 
     pub fn destroy(t: *Tab) void {
+        for (t.frame_remotes.items) |f| f.stop();
+        t.frame_remotes.deinit(t.gpa);
         if (t.remote) |r| {
             r.stop();
             t.remote = null;

@@ -20,7 +20,24 @@ pub const Message = union(enum) {
     fetch: Fetch,
     /// Read this file (a renderer has no files of its own).
     read_file: ReadFile,
+    /// A cross-site iframe asks for a renderer of its own: it draws in this
+    /// rectangle of the page's viewport instead (OOPIF).
+    frame_create: FrameBox,
+    /// Where that iframe is now, in the viewport's points; a 0 size means
+    /// not shown.
+    frame_rect: FrameRect,
+    /// The iframe left the document: its renderer goes.
+    frame_destroy: u32,
 };
+
+/// A rectangle in a page's viewport, in points: what a frame draws in.
+pub const Rect = struct { x: f32 = 0, y: f32 = 0, w: f32 = 0, h: f32 = 0 };
+
+/// An iframe asking for its own renderer: a number it keeps while it lives
+/// (the browser's handle on it), what it shows, and where.
+pub const FrameBox = struct { id: u32, url: []const u8, rect: Rect };
+
+pub const FrameRect = struct { id: u32, rect: Rect };
 
 /// A file a renderer asked for: the process with the user's files reads it.
 pub const ReadFile = struct { id: u32, url: []const u8 };
@@ -154,7 +171,8 @@ pub const Queue = struct {
                 break :blk .{ .fetch = kept };
             },
             .read_file => |f| .{ .read_file = .{ .id = f.id, .url = try a.dupe(u8, f.url) } },
-            .redraw, .history => msg,
+            .frame_create => |f| .{ .frame_create = .{ .id = f.id, .url = try a.dupe(u8, f.url), .rect = f.rect } },
+            .redraw, .history, .frame_rect, .frame_destroy => msg,
         };
     }
 };
@@ -180,13 +198,18 @@ pub const WindowMessage = union(enum) {
     font_file: FontFile,
     /// No more fonts: the renderer stops looking for them on the disk.
     fonts_done,
+    /// No renderer for that iframe (the cap, a spawn that failed): it loads
+    /// in process instead.
+    frame_failed: u32,
+    /// That iframe's page loaded: its element hears `load`.
+    frame_loaded: u32,
 
     pub const Navigate = struct { url: []const u8, post: bool = false, body: []const u8 = "" };
     pub const PointerKind = enum(u8) { down, move, up };
     pub const Key = enum(u8) { enter, backspace, escape, tab, left, right, up, down };
 };
 
-const InTag = enum(u8) { navigate = 0, resize = 1, pointer = 2, text = 3, key = 4, fetch_done = 5, file_data = 6, font_file = 7, fonts_done = 8 };
+const InTag = enum(u8) { navigate = 0, resize = 1, pointer = 2, text = 3, key = 4, fetch_done = 5, file_data = 6, font_file = 7, fonts_done = 8, frame_failed = 9, frame_loaded = 10 };
 
 /// A window message as bytes: the tag, then what it carries.
 pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
@@ -242,6 +265,14 @@ pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
             try putString(a, &out, f.bytes);
         },
         .fonts_done => try out.append(a, @intFromEnum(InTag.fonts_done)),
+        .frame_failed => {
+            try out.append(a, @intFromEnum(InTag.frame_failed));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, msg.frame_failed)));
+        },
+        .frame_loaded => {
+            try out.append(a, @intFromEnum(InTag.frame_loaded));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, msg.frame_loaded)));
+        },
     }
     return out.toOwnedSlice(a);
 }
@@ -285,39 +316,9 @@ pub fn decodeIn(bytes: []const u8) DecodeError!WindowMessage {
             break :blk .{ .font_file = .{ .path = path, .bytes = try takeString(bytes, &at), .last = last } };
         },
         .fonts_done => .fonts_done,
+        .frame_failed => .{ .frame_failed = try take(u32, bytes, &at) },
+        .frame_loaded => .{ .frame_loaded = try take(u32, bytes, &at) },
     };
-}
-
-const testing = std.testing;
-
-test "messages keep their order and their data after the sender's is gone" {
-    var q: Queue = .init(testing.allocator);
-    defer q.deinit();
-    // A page, only for the envelope's identity: never read here.
-    var page: Page = undefined;
-    var buf: [32]u8 = undefined;
-    @memcpy(buf[0..9], "https://a");
-    try q.push(&page, .{ .navigate = .{ .url = buf[0..9] } });
-    try q.push(&page, .redraw);
-    @memset(buf[0..9], 'x');
-    const first = q.pop().?;
-    try testing.expectEqualStrings("https://a", first.message.navigate.url);
-    try testing.expect(first.message == .navigate);
-    try testing.expect(q.pop().?.message == .redraw);
-    try testing.expect(q.pop() == null);
-    q.release();
-}
-
-test "a pushed message is read once, oldest first" {
-    var q: Queue = .init(testing.allocator);
-    defer q.deinit();
-    var page: Page = undefined;
-    for ([_]i32{ 1, 2, 3 }) |by| try q.push(&page, .{ .history = by });
-    var seen: [3]i32 = undefined;
-    var n: usize = 0;
-    while (q.pop()) |e| : (n += 1) seen[n] = e.message.history;
-    try testing.expectEqualSlices(i32, &.{ 1, 2, 3 }, &seen);
-    q.release();
 }
 
 /// Which renderer a message came from: the window routes by it, not by a
@@ -325,7 +326,7 @@ test "a pushed message is read once, oldest first" {
 pub const RendererId = u32;
 
 /// What a message is, as a byte: stable, as two builds may be the two ends.
-const Tag = enum(u8) { navigate = 0, redraw = 1, loaded = 2, url_changed = 3, history = 4, fetch = 5, read_file = 6 };
+const Tag = enum(u8) { navigate = 0, redraw = 1, loaded = 2, url_changed = 3, history = 4, fetch = 5, read_file = 6, frame_create = 7, frame_rect = 8, frame_destroy = 9 };
 
 /// `msg` from `from`, as bytes for the other side: the renderer id, the tag,
 /// then what it carries (strings as their length and their bytes).
@@ -369,8 +370,36 @@ pub fn encode(a: std.mem.Allocator, from: RendererId, msg: Message) ![]u8 {
             try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, f.id)));
             try putString(a, &out, f.url);
         },
+        .frame_create => |f| {
+            try out.append(a, @intFromEnum(Tag.frame_create));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, f.id)));
+            try putRect(a, &out, f.rect);
+            try putString(a, &out, f.url);
+        },
+        .frame_rect => |f| {
+            try out.append(a, @intFromEnum(Tag.frame_rect));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, f.id)));
+            try putRect(a, &out, f.rect);
+        },
+        .frame_destroy => |id| {
+            try out.append(a, @intFromEnum(Tag.frame_destroy));
+            try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, id)));
+        },
     }
     return out.toOwnedSlice(a);
+}
+
+/// A rectangle as four numbers of points, each as its bits.
+fn putRect(a: std.mem.Allocator, out: *std.ArrayList(u8), r: Rect) !void {
+    for ([_]f32{ r.x, r.y, r.w, r.h }) |v| try out.appendSlice(a, std.mem.asBytes(&std.mem.nativeToBig(u32, @bitCast(v))));
+}
+
+fn takeRect(bytes: []const u8, at: *usize) DecodeError!Rect {
+    const x = @as(f32, @bitCast(try take(u32, bytes, at)));
+    const y = @as(f32, @bitCast(try take(u32, bytes, at)));
+    const w = @as(f32, @bitCast(try take(u32, bytes, at)));
+    const h = @as(f32, @bitCast(try take(u32, bytes, at)));
+    return .{ .x = x, .y = y, .w = w, .h = h };
 }
 
 fn putHeaders(a: std.mem.Allocator, out: *std.ArrayList(u8), hs: []const Header) !void {
@@ -424,6 +453,9 @@ pub fn decode(bytes: []const u8) DecodeError!Decoded {
             break :blk .{ .fetch = f };
         },
         .read_file => .{ .read_file = .{ .id = try take(u32, bytes, &at), .url = try takeString(bytes, &at) } },
+        .frame_create => .{ .frame_create = .{ .id = try take(u32, bytes, &at), .rect = try takeRect(bytes, &at), .url = try takeString(bytes, &at) } },
+        .frame_rect => .{ .frame_rect = .{ .id = try take(u32, bytes, &at), .rect = try takeRect(bytes, &at) } },
+        .frame_destroy => .{ .frame_destroy = try take(u32, bytes, &at) },
     };
     return .{ .from = from, .message = message };
 }
@@ -441,103 +473,4 @@ fn takeString(bytes: []const u8, at: *usize) DecodeError![]const u8 {
     const s = bytes[at.*..][0..len];
     at.* += len;
     return s;
-}
-
-fn sampleFetch() Fetch {
-    var f: Fetch = .{ .id = 9, .url = "https://example.com/x?y", .method = "POST", .body = "q=1", .timeout_ms = 5_000 };
-    f.headers[0] = .{ .name = "accept", .value = "text/html" };
-    f.header_count = 1;
-    return f;
-}
-
-fn sampleDone() FetchDone {
-    var f: FetchDone = .{ .id = 9, .status = 200, .url = "https://example.com/", .err = "", .body = "<p>" };
-    f.headers[0] = .{ .name = "content-type", .value = "text/html" };
-    f.header_count = 1;
-    return f;
-}
-
-test "a message encodes and decodes as it was, with its renderer" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const cases = [_]Message{
-        .{ .navigate = .{ .url = "https://example.com/a?b", .new_tab = true, .post = true, .body = "x=1" } },
-        .{ .navigate = .{ .url = "about:blank" } },
-        .redraw,
-        .{ .loaded = .{ .url = "https://example.com/", .title = "Example" } },
-        .{ .url_changed = .{ .url = "https://example.com/#a", .pushed = true } },
-        .{ .history = -2 },
-        .{ .fetch = sampleFetch() },
-        .{ .read_file = .{ .id = 11, .url = "file:///tmp/a.html" } },
-    };
-    for (cases) |msg| {
-        const bytes = try encode(a, 7, msg);
-        const got = try decode(bytes);
-        try testing.expectEqual(@as(RendererId, 7), got.from);
-        try testing.expectEqual(std.meta.activeTag(msg), std.meta.activeTag(got.message));
-        switch (msg) {
-            .navigate => |n| {
-                try testing.expectEqualStrings(n.url, got.message.navigate.url);
-                try testing.expectEqual(n.new_tab, got.message.navigate.new_tab);
-                try testing.expectEqual(n.post, got.message.navigate.post);
-                try testing.expectEqualStrings(n.body, got.message.navigate.body);
-            },
-            .loaded => |l| {
-                try testing.expectEqualStrings(l.url, got.message.loaded.url);
-                try testing.expectEqualStrings(l.title, got.message.loaded.title);
-            },
-            .url_changed => |u| {
-                try testing.expectEqualStrings(u.url, got.message.url_changed.url);
-                try testing.expectEqual(u.pushed, got.message.url_changed.pushed);
-            },
-            .history => |by| try testing.expectEqual(by, got.message.history),
-            .fetch => |f| {
-                const o = got.message.fetch;
-                try testing.expectEqual(f.id, o.id);
-                try testing.expectEqual(f.timeout_ms, o.timeout_ms);
-                try testing.expectEqualStrings(f.url, o.url);
-                try testing.expectEqualStrings(f.method, o.method);
-                try testing.expectEqualStrings(f.body, o.body);
-                try testing.expectEqual(f.header_count, o.header_count);
-                try testing.expectEqualStrings(f.headers[0].name, o.headers[0].name);
-                try testing.expectEqualStrings(f.headers[0].value, o.headers[0].value);
-            },
-            .read_file => |f| {
-                try testing.expectEqual(f.id, got.message.read_file.id);
-                try testing.expectEqualStrings(f.url, got.message.read_file.url);
-            },
-            .redraw => {},
-        }
-    }
-}
-
-test "a truncated or unknown message is refused, not read past" {
-    try testing.expectError(error.Truncated, decode(&.{ 0, 0, 0, 1, 0 }));
-    try testing.expectError(error.BadTag, decode(&.{ 0, 0, 0, 1, 99 }));
-    // A string longer than what came.
-    try testing.expectError(error.Truncated, decode(&.{ 0, 0, 0, 1, 2, 0, 0, 0, 9, 'a' }));
-}
-
-test "a file crosses in pieces, the last one flagged" {
-    var empty: FileChunks = .{ .body = "" };
-    const one = empty.next().?;
-    try testing.expectEqualStrings("", one.bytes);
-    try testing.expect(one.last);
-    try testing.expect(empty.next() == null);
-
-    const body = try testing.allocator.alloc(u8, file_chunk * 2 + 7);
-    defer testing.allocator.free(body);
-    for (body, 0..) |*b, i| b.* = @truncate(i);
-    var it: FileChunks = .{ .body = body };
-    var seen: usize = 0;
-    var pieces: usize = 0;
-    while (it.next()) |piece| {
-        pieces += 1;
-        try testing.expectEqual(seen + piece.bytes.len == body.len, piece.last);
-        try testing.expectEqualSlices(u8, body[seen..][0..piece.bytes.len], piece.bytes);
-        seen += piece.bytes.len;
-    }
-    try testing.expectEqual(@as(usize, 3), pieces);
-    try testing.expectEqual(body.len, seen);
 }

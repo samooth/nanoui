@@ -29,6 +29,8 @@ test "a window message encodes and decodes as it was" {
         .{ .file_data = .{ .id = 3, .url = "file:///tmp/a.html", .body = "<p>", .last = false } },
         .{ .font_file = .{ .path = "/usr/share/fonts/x.ttf", .bytes = "\x00\x01", .last = false } },
         .fonts_done,
+        .{ .frame_failed = 7 },
+        .{ .frame_loaded = 7 },
     };
     for (cases) |msg| {
         const got = try client.decodeIn(try client.encodeIn(a, msg));
@@ -73,8 +75,10 @@ test "a window message encodes and decodes as it was" {
                 try testing.expectEqualStrings(f.bytes, o.bytes);
             },
             .fonts_done => {},
+            .frame_failed => |id| try testing.expectEqual(id, got.frame_failed),
+            .frame_loaded => |id| try testing.expectEqual(id, got.frame_loaded),
         }
     }
     try testing.expectError(error.Truncated, client.decodeIn(&.{ 1, 0 }));
-    try testing.expectError(error.BadTag, client.decodeIn(&.{9}));
+    try testing.expectError(error.BadTag, client.decodeIn(&.{11}));
 }

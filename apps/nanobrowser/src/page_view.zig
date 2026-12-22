@@ -313,9 +313,15 @@ fn advanceFrames(p: *Page, c: *ui.Context) void {
     const l = if (p.list) |*x| x else return;
     frames.schedule(p);
     for (l.frames) |it| {
+        const r = l.placed(it);
+        // In another process: it draws there, and the browser is told where.
+        if (frames.frameOf(p, it.kind.image.node)) |rf| if (rf.remote_id != 0) {
+            rf.rect = r;
+            rf.rect_seen = c.frame;
+            continue;
+        };
         const child = frames.childPage(p, it.kind.image.node) orelse continue;
         const clip = l.clips[it.clip];
-        const r = l.placed(it);
         const f = child.frame.?;
         f.rect = r;
         child.origin = .{ r.x, r.y };

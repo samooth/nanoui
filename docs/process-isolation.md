@@ -308,8 +308,19 @@ Exit: the isolation table below is checked on each platform, with tests.
   parked for a later tab of that site (its page reset to a blank one first,
   and taken again only once that blank page has loaded, so nothing of the
   old tab can arrive after the new one): two are kept, more are stopped.
-  Not yet: a cross-origin iframe in its own process, browsing context
-  groups, or two tabs sharing one renderer at the same time.
+  A cross-site iframe splits too (OOPIF): its renderer asks the browser for
+  a process for it (`frame_create`, with where it is; `frame_rect` as the
+  layout moves it; `frame_destroy` when it goes), the browser starts one for
+  the frame's site, draws its pixels over the page at the parent's
+  rectangle and routes pointer and keyboard input to the deepest frame
+  under them; the iframe's renderer is stopped with its tab or when the
+  frame does, and counts against the same cap. Fonts now go to every
+  renderer the browser starts, tab or frame: the sandbox keeps them from
+  the disk.
+  Not yet: browsing context groups, two tabs sharing one renderer at the
+  same time, or `window.parent` and `postMessage` across a frame's process
+  boundary (the child's `parent` is still itself); a frame is drawn over
+  its parent's content, not in its z-order.
 
 ## Rough size
 
