@@ -303,10 +303,13 @@ Exit: the isolation table below is checked on each platform, with tests.
   channel, the frame and the fonts are open before the door closes.
 - **Phase 3, started**: a site is its scheme and registrable domain
   (eTLD+1), from a subset of the public suffix list (`site.zig`), and a
-  renderer serves one site: a tab that navigates to another site gets a new
-  renderer process, and the old one, with the old site's page, is stopped.
+  renderer serves one site: a tab that navigates to another site gets a
+  new renderer process, and the old one, with the old site's page, is
+  parked for a later tab of that site (its page reset to a blank one first,
+  and taken again only once that blank page has loaded, so nothing of the
+  old tab can arrive after the new one): two are kept, more are stopped.
   Not yet: a cross-origin iframe in its own process, browsing context
-  groups, or renderers shared between tabs of one site.
+  groups, or two tabs sharing one renderer at the same time.
 
 ## Rough size
 

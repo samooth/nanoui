@@ -325,9 +325,12 @@ tests.
   (eTLD+1), con un subconjunto de la lista de sufijos públicos (`site.zig`), y
   un renderizador sirve un solo sitio: una pestaña que navega a otro sitio
   recibe un proceso nuevo, y el viejo, con la página del sitio anterior, se
-  para. Aún no: un iframe de otro origen en su propio proceso, grupos de
-  contextos de navegación, ni renderizadores compartidos entre pestañas del
-  mismo sitio.
+  aparca para otra pestaña de ese sitio (su página se resetea a una en
+  blanco antes, y solo se toma cuando esa página en blanco ha cargado, para
+  que nada de la pestaña vieja llegue después): se guardan dos, más se
+  paran. Aún no: un iframe de otro origen en su propio proceso, grupos de
+  contextos de navegación, ni dos pestañas compartiendo un renderizador a la
+  vez.
 
 ## Tamaño aproximado
 

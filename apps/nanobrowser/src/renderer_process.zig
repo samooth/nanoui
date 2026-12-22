@@ -196,7 +196,15 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     defer engine.tester.deinit();
     defer engine.retired.deinit(gpa);
     defer engine.freeRetired();
-    defer if (engine.page) |p| p.destroy();
+    defer {
+        for (engine.retired.items) |p| p.pending = 0;
+    }
+    defer if (engine.page) |p| {
+        // The channel is gone: no answer to what it waits for can come, and
+        // a page stopped mid-load is freed none the less.
+        p.pending = 0;
+        p.destroy();
+    };
 
     var buf: [transport.max_message]u8 = undefined;
     while (true) {

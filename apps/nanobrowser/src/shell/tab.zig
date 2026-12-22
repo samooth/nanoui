@@ -192,7 +192,7 @@ pub const Tab = struct {
             if (!r.serves(key)) {
                 // A tab with a renderer is the browser's, which is who made it.
                 const b: *@import("browser.zig").Browser = @ptrCast(@alignCast(t.host.ctx));
-                @import("remote_io.zig").restartFor(b, t, key);
+                @import("remote_io.zig").wentTo(b, t, key);
                 if (t.remote == null) return t.renderer.load(t.gpa, t.host, e.url, req, e.scroll);
             } else if (r.site.items.len == 0) r.setSite(key);
             // The engine is elsewhere: told where to go, body included.

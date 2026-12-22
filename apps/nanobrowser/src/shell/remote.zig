@@ -36,6 +36,9 @@ pub const Remote = struct {
     loading: bool = true,
     /// The pointer as last sent, so a move goes once.
     last_mouse: Point = .{ .x = -1e6, .y = -1e6 },
+    /// Parked, and its page let go: a blank one is all it shows, so nothing
+    /// of the old tab can arrive after a new one takes it.
+    blank: bool = false,
 
     /// Starts a renderer for a page `w` by `h` points, drawing into a frame
     /// of its own. `wake` is called (outside a frame) when a message comes.
@@ -134,5 +137,27 @@ pub const Remote = struct {
     /// Whether it is the renderer for `site_key` (a fresh one serves none yet).
     pub fn serves(r: *const Remote, site_key: []const u8) bool {
         return r.site.items.len == 0 or std.mem.eql(u8, r.site.items, site_key);
+    }
+
+    /// Parked for a later tab of its site: its page is let go (a blank one
+    /// replaces it), and what comes before that is read and dropped
+    /// (`remote_io.drainParked`) until the blank page says it loaded.
+    pub fn idle(r: *Remote) void {
+        r.blank = false;
+        r.ready = true;
+        r.send(.{ .navigate = .{ .url = "about:blank" } });
+    }
+
+    /// A tab takes it again: the frame at the tab's size (false if it
+    /// can't grow there), and nothing of the old one shown.
+    pub fn adopt(r: *Remote, shape: shm.Shape) bool {
+        if (!r.reshape(shape)) return false;
+        r.blank = false;
+        r.ready = false;
+        r.loading = true;
+        r.setUrl("");
+        r.setTitle("");
+        r.last_mouse = .{ .x = -1e6, .y = -1e6 };
+        return true;
     }
 };

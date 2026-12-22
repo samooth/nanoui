@@ -67,6 +67,9 @@ pub const Browser = struct {
     retired: std.ArrayList(*Page) = .empty,
     /// What the pages asked of the window, on their way to it.
     inbox: client.Queue,
+    /// Renderers of closed tabs, kept for a later tab of their site
+    /// (`remote_io.park`), and stopped with the app.
+    parked: std.ArrayList(*remote_mod.Remote) = .empty,
     /// The event loop's I/O, for a renderer's process: null in tests.
     io: ?std.Io = null,
     /// A tab's engine runs in a renderer process (NANOBROWSER_REMOTE).
@@ -85,9 +88,14 @@ pub const Browser = struct {
 
     pub fn deinit(b: *Browser) void {
         if (b.suggest) |s| s.release();
-        for (b.tabs.items) |t| t.destroy();
+        for (b.tabs.items) |t| {
+            remote_io.park(b, t);
+            t.destroy();
+        }
         b.tabs.deinit(b.gpa);
         if (b.split) |t| t.destroy();
+        // After the tabs, which park theirs.
+        remote_io.stopParked(b);
         for (b.closed.items) |s| b.gpa.free(s);
         b.closed.deinit(b.gpa);
         for (b.visited.items) |o| {
@@ -135,6 +143,7 @@ pub const Browser = struct {
         while (b.inbox.pop()) |e| b.received(c, e.page, e.message);
         b.inbox.release();
         for (b.tabs.items) |t| remote_io.drain(b, t);
+        remote_io.drainParked(b);
     }
 
 
@@ -226,6 +235,8 @@ pub const Browser = struct {
             if (b.gpa.dupe(u8, t.url())) |s| b.closed.append(b.gpa, s) catch b.gpa.free(s) else |_| {}
         }
         _ = b.tabs.orderedRemove(i);
+        // Its renderer, if it has one, waits for another tab of its site.
+        remote_io.park(b, t);
         t.destroy();
         if (b.tabs.items.len == 0) {
             b.newTab(null) catch {};

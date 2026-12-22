@@ -15,9 +15,9 @@ const Browser = @import("browser.zig").Browser;
 /// opening tabs. Beyond it a tab's engine runs in process, as it did.
 pub const max_remotes = 6;
 
-/// The renderers running now.
+/// The renderers running now, parked ones included.
 pub fn remotes(b: *const Browser) usize {
-    var n: usize = 0;
+    var n: usize = b.parked.items.len;
     for (b.tabs.items) |t| n += @intFromBool(t.remote != null);
     return n;
 }
@@ -25,18 +25,89 @@ pub fn remotes(b: *const Browser) usize {
 /// The engine of `t` in its process, if the event loop can carry its
 /// messages and the cap allows another.
 pub fn start(b: *Browser, t: *Tab) void {
-    const io = b.io orelse return;
-    if (t.remote != null) return;
+    if (b.io == null or t.remote != null) return;
     if (remotes(b) >= max_remotes) {
         std.log.warn("nanobrowser: {d} renderers already running; this tab's engine stays in process", .{max_remotes});
         return;
     }
+    spawnFor(b, t, "");
+}
+
+fn spawnFor(b: *Browser, t: *Tab, site_key: []const u8) void {
+    const io = b.io orelse return;
     const w: u32 = @intFromFloat(@max(1, b.page_size[0]));
     const h: u32 = @intFromFloat(@max(1, b.page_size[1]));
     t.remote = remote_mod.Remote.start(b.gpa, io, w, h, b, woke) catch |e| blk: {
         std.debug.print("remote start failed: {t}\n", .{e});
         break :blk null;
     };
+    if (t.remote) |nr| nr.setSite(site_key);
+}
+
+/// The most renderers kept for later tabs: each is a process with its
+/// memory, so a few, not every site ever visited.
+pub const max_parked = 2;
+
+/// Keeps `t`'s renderer for a later tab of its site, and lets its page go.
+pub fn park(b: *Browser, t: *Tab) void {
+    const r = t.remote orelse return;
+    t.remote = null;
+    r.idle();
+    while (b.parked.items.len >= max_parked) b.parked.orderedRemove(0).stop();
+    b.parked.append(b.gpa, r) catch r.stop();
+}
+
+/// Takes a parked renderer for `site_key`: blank (nothing of the old tab
+/// left to arrive) and with a frame that fits.
+fn adopt(b: *Browser, t: *Tab, site_key: []const u8) bool {
+    const shape: shm.Shape = .{ .width = @intFromFloat(@max(1, b.page_size[0])), .height = @intFromFloat(@max(1, b.page_size[1])) };
+    var i: usize = 0;
+    while (i < b.parked.items.len) {
+        const r = b.parked.items[i];
+        if (!r.serves(site_key) or !r.blank) {
+            i += 1;
+            continue;
+        }
+        _ = b.parked.orderedRemove(i);
+        if (!r.adopt(shape)) {
+            r.stop();
+            continue;
+        }
+        r.setSite(site_key);
+        t.remote = r;
+        return true;
+    }
+    return false;
+}
+
+/// The tab goes to `site_key`: its renderer served another site, so it is
+/// parked, and one for this site is taken if waiting, else started.
+pub fn wentTo(b: *Browser, t: *Tab, site_key: []const u8) void {
+    park(b, t);
+    if (adopt(b, t, site_key)) return;
+    if (remotes(b) >= max_remotes) {
+        std.log.warn("nanobrowser: {d} renderers already running; this tab's engine stays in process", .{max_remotes});
+        return;
+    }
+    spawnFor(b, t, site_key);
+}
+
+/// Reads what parked renderers say and drops it, until each has said its
+/// blank page loaded: only then may a tab take it, so nothing of the old
+/// one can arrive after.
+pub fn drainParked(b: *Browser) void {
+    var buf: [transport.max_message]u8 = undefined;
+    for (b.parked.items) |r| {
+        while (r.next(&buf)) |msg| {
+            if (msg == .loaded and std.mem.startsWith(u8, msg.loaded.url, "about:blank")) r.blank = true;
+        }
+    }
+}
+
+/// The app stops: no parked renderer outlives it.
+pub fn stopParked(b: *Browser) void {
+    for (b.parked.items) |r| r.stop();
+    b.parked.deinit(b.gpa);
 }
 
 /// A message came outside a frame: draw one, which reads it.
@@ -209,20 +280,6 @@ fn answerFile(b: *Browser, remote_id: u32, f: client.ReadFile) void {
     defer b.gpa.free(body);
     var it: client.FileChunks = .{ .body = body };
     while (it.next()) |piece| sendTo(b, remote_id, .{ .file_data = .{ .id = f.id, .url = f.url, .body = piece.bytes, .last = piece.last } });
-}
-
-/// The tab goes to another site (`site.zig`'s key): its engine gets a
-/// renderer of its own, and the old one, which served the old site, is
-/// stopped (its page goes with it).
-pub fn restartFor(b: *Browser, t: *Tab, key: []const u8) void {
-    const io = b.io orelse return;
-    const old = t.remote orelse return;
-    const w: u32 = @intFromFloat(@max(1, b.page_size[0]));
-    const h: u32 = @intFromFloat(@max(1, b.page_size[1]));
-    t.remote = null;
-    old.stop();
-    t.remote = remote_mod.Remote.start(b.gpa, io, w, h, b, woke) catch null;
-    if (t.remote) |nr| nr.setSite(key);
 }
 
 /// A page area the frame cannot hold: a renderer with a bigger frame,
