@@ -11,7 +11,7 @@ Android's SDK and NDK). On a Mac, `zig build -Dtarget=x86_64-linux-gnu` or
 |---|---|---|---|---|---|
 | windows, input, timers | AppKit | UIKit: screens over each other, touch, keyboards | NativeActivity: screens over each other, touch, keyboards, Back | GTK 4, else GTK 3 (loaded with `dlopen`); `layer_shell` windows are Wayland layer surfaces (gtk4-layer-shell) | Win32 |
 | text | CoreText | CoreText | nanoui's TrueType reader, Android's fonts | nanoui's TrueType reader (`src/ui/tt/`) | the same |
-| rendering | Metal | Metal | OpenGL ES 3; CPU without it | OpenGL in a GtkGLArea: desktop GL 3.3 or OpenGL ES 3, whichever GTK gives; CPU only with `NANOUI_RENDERER=cpu` | CPU, shown by Direct3D 11 (a DXGI flip swap chain; GDI without it) |
+| rendering | Metal | Metal | OpenGL ES 3; CPU without it | OpenGL in a GtkGLArea: desktop GL 3.3 or OpenGL ES 3, whichever GTK gives; the CPU renderer when GTK gives no GL context, or with `NANOUI_RENDERER=cpu` | CPU, shown by Direct3D 11 (a DXGI flip swap chain; GDI without it) |
 | icons | SF Symbols | SF Symbols | line icons drawn by nanoui (`src/ui/icons.zig`) | the same | the same |
 | SVG (`ui.svg`) | drawn by nanoui (`src/ui/svg.zig`) | the same | the same | the same | the same |
 | pages (webview) | WKWebView | not yet | not yet | WebKitGTK (loaded with `dlopen`; [docs](linux-pages.md)) | WebView2 |
@@ -22,10 +22,49 @@ Android's SDK and NDK). On a Mac, `zig build -Dtarget=x86_64-linux-gnu` or
 
 The CPU renderer matches the Metal one pixel for pixel, and a test compares
 them; others compare the OpenGL renderer with the CPU one, with OpenGL 3.3
-and with OpenGL ES 3, in a context without a window. On Linux, OpenGL is
-required for native UI: when GTK cannot create a context, the window closes
-instead of falling back to the CPU. `NANOUI_RENDERER=cpu` asks for the CPU
-renderer explicitly (a shaped window uses it too, to read its shape).
+and with OpenGL ES 3, in a context without a window. On Linux a native UI
+window draws with OpenGL in a GtkGLArea when GTK gives a context; when it
+can't (no GPU, a remote display), the window swaps the GL area for a drawing
+area and goes on drawing with the CPU: slowly rather than not at all
+(`Surface.fallbackToCpu`, from an idle, never inside the area's own signal).
+`NANOUI_RENDERER=cpu` asks for the CPU renderer explicitly (a shaped window
+uses it too, to read its shape).
+
+## Frames from other threads
+
+A view shows state that other threads make (a worker, a decoder, a
+process's output). Frames are drawn on input and while something animates,
+so a thread with something new asks for one instead of polling:
+
+```zig
+c.requestFrameFromAnyThread();
+```
+
+It is safe from any thread while the window is open, and lock-free: many
+asks before the frame runs are one frame, drawn at the display's next
+refresh. The frame then reads the latest state (a snapshot the producer
+switches atomically), rather than the view draining one item per ask. Asking
+on every change is the pattern; a timer that redraws to see whether anything
+changed draws the same thing again and again. On Linux the ask is a GLib
+idle source (itself thread-safe), and it wakes a GLib loop that was
+blocking.
+
+## Embedding in another process
+
+`App.run` takes the platform's event loop for the app. A process that
+already has a loop of its own (a server, an agent, a test) keeps it:
+
+- `nanoui.runFor(seconds)` runs the platform's loop for a while and
+  returns: windows made before it still take input, timers and replies in
+  it.
+- `ui.Tester` runs a view with no window at all (frames, input and
+  snapshots in memory), for tests and headless renders.
+- `--nanoui-snapshot` draws the first native window offscreen, without a
+  display, and exits.
+
+So a headless process can make its window hidden, keep its own loop, and
+call `runFor` between pieces of its own work; a worker with state for the
+view asks for a frame as above.
 `zig build test -Dportable=true` runs the Linux and Windows text and
 renderer on a Mac. Linux is also tested in a container
 (`tools/linux.Dockerfile`: GTK 3 and 4, WebKitGTK, fonts, a virtual display).

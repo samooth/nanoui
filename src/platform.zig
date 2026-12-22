@@ -46,6 +46,7 @@ pub fn runUntil(seconds: f64, flag: *const std.atomic.Value(bool)) void {
 pub fn wakeMain() void {
     switch (os) {
         .macos, .ios => @import("objc.zig").dispatchMain(null, stopMainLoop),
+        .linux => if (!android) @import("linux/gtk.zig").wakeMain(),
         else => {},
     }
 }

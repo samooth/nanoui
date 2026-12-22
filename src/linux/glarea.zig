@@ -2,7 +2,9 @@
 //! context, GLX or EGL) whose frames the OpenGL renderer draws. GTK may give
 //! an OpenGL ES context even when desktop GL is asked for, so the API is
 //! read from the context and the ES shaders are used for it. There is no
-//! CPU fallback: `NANOUI_RENDERER=cpu` is the only way to draw on the CPU.
+//! CPU fallback: `NANOUI_RENDERER=cpu` asks for the CPU from the start, and
+//! a window whose GL area gets no context swaps to the CPU's drawing area
+//! (`surface.fallbackToCpu`).
 //! GTK's GL functions are loaded apart from the rest (`gtk.zig`), so a GTK
 //! without them reports the missing OpenGL instead.
 const std = @import("std");

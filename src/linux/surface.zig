@@ -1,8 +1,10 @@
 //! Native UI on Linux: a GtkGLArea that the OpenGL renderer draws
 //! (`glarea.zig`), or, on CPU/no-GPU hosts (`NANOUI_RENDERER=cpu`, auto when
 //! no hardware GPU is present, or shaped windows), a GtkDrawingArea and the
-//! CPU renderer (`ui.Canvas` + cairo). Frames run on input and while
-//! something animates (a tick callback); idle, nothing runs.
+//! CPU renderer (`ui.Canvas` + cairo). When GTK gives no OpenGL context, the
+//! window swaps its GL area for a drawing area and goes on slowly on the
+//! CPU (`fallbackToCpu`). Frames run on input and while something animates
+//! (a tick callback); idle, nothing runs.
 //! GTK 3's event signals are here; GTK 4's in `surface_gtk4.zig`, keys in
 //! `surface_keys.zig`.
 const std = @import("std");
@@ -43,8 +45,11 @@ pub const Surface = struct {
     last_frame_time: f64 = 0,
     start_time: f64,
     tick: c_uint = 0,
-    idle: c_uint = 0,
-    close_idle: c_uint = 0,
+    /// The idle that draws a requested frame; 0: none. Atomic: a frame can
+    /// be asked for from another thread (`ctx.waker`).
+    idle: std.atomic.Value(c_uint) = .init(0),
+    /// The idle that swaps a GL area for a CPU one (GTK gave no context).
+    fallback_idle: c_uint = 0,
     /// A frame asked for later (`frameIn`).
     later: c_uint = 0,
     theme_override: ?Theme = null,
@@ -66,10 +71,12 @@ pub const Surface = struct {
         const self = try gpa.create(Surface);
         errdefer gpa.destroy(self);
         const g = &gtk.api;
-        // A shaped window reads its shape from the CPU's pixels; otherwise
-        // OpenGL is required. There is no silent CPU fallback.
+        // A shaped window reads its shape from the CPU's pixels. Without
+        // GtkGLArea at all, the window draws on the CPU instead of not
+        // opening: it works, slowly.
         const use_cpu = window.app.cpu_only or window.transparent == .shape;
-        const gl_area = if (use_cpu) null else (glarea.new(window.transparent == .alpha) orelse return error.OpenGLUnavailable);
+        const gl_area = if (use_cpu) null else glarea.new(window.transparent == .alpha);
+        if (!use_cpu and gl_area == null) std.log.warn("nanoui: no GtkGLArea here: drawing the window on the CPU", .{});
         const area = gl_area orelse g.gtk_drawing_area_new();
         // Keep the area alive through removal of its tick and IM callbacks.
         _ = g.g_object_ref_sink(area);
@@ -87,6 +94,7 @@ pub const Surface = struct {
         };
         if (window.app.gui and !window.app.flags.hidden) self.text.enablePersistence(window.app.options.name);
         self.ctx = .init(gpa, &self.text);
+        self.ctx.waker = .{ .ctx = self, .wake = wakeFrom };
         self.ctx.renderer = if (self.gl) "OpenGL" else "CPU";
         self.ctx.input.window_active = window.isFocused();
         self.active_signal = g.g_signal_connect_data(window.gtkwindow.?, "notify::is-active", @ptrCast(&onActive), self, null, 0);
@@ -110,6 +118,8 @@ pub const Surface = struct {
         if (self.gl) {
             gtk.connect(area, "render", @ptrCast(&onRender), self);
         } else gtk.connect(area, "draw", @ptrCast(&onDraw), self);
+        // The IM's client window, and OpenGL if this area is a GL one.
+        gtk.connect(area, "realize", @ptrCast(&onRealize), self);
         gtk.connect(area, "size-allocate", @ptrCast(&onSize), self);
         gtk.connect(area, "button-press-event", @ptrCast(&onPress), self);
         gtk.connect(area, "button-release-event", @ptrCast(&onRelease), self);
@@ -120,7 +130,6 @@ pub const Surface = struct {
         gtk.connect(area, "key-release-event", @ptrCast(&keys_side.onKeyRelease), self);
         gtk.connect(area, "focus-in-event", @ptrCast(&onFocusIn), self);
         gtk.connect(area, "focus-out-event", @ptrCast(&onFocusOut), self);
-        gtk.connect(area, "realize", @ptrCast(&onRealize), self);
     }
 
     pub fn destroy(self: *Surface) void {
@@ -128,8 +137,9 @@ pub const Surface = struct {
         if (self.active_signal != 0) g.g_signal_handler_disconnect(self.window.gtkwindow.?, self.active_signal);
         self.watches.stop();
         if (self.tick != 0) g.gtk_widget_remove_tick_callback(self.area, self.tick);
-        if (self.idle != 0) _ = g.g_source_remove(self.idle);
-        if (self.close_idle != 0) _ = g.g_source_remove(self.close_idle);
+        const idle = self.idle.swap(0, .acq_rel);
+        if (idle != 0) _ = g.g_source_remove(idle);
+        if (self.fallback_idle != 0) _ = g.g_source_remove(self.fallback_idle);
         if (self.later != 0) _ = g.g_source_remove(self.later);
         self.renderer = null;
         ime.disconnect(self);
@@ -188,9 +198,20 @@ pub const Surface = struct {
         if (!c.animating) self.last_frame_time = 0;
     }
 
-    /// A frame soon, for changes from outside the view (a process's output).
+    /// A frame soon, for changes from outside the view (a process's output,
+    /// or another thread through `ctx.requestFrameFromAnyThread`). GLib's
+    /// idle source is added once, from whichever thread asks first.
     pub fn requestFrame(self: *Surface) void {
-        if (self.idle == 0) self.idle = gtk.api.g_idle_add(onIdle, self);
+        if (self.idle.load(.acquire) != 0) return;
+        const id = gtk.api.g_idle_add(onIdle, self);
+        // Another thread asked meanwhile: the source it queued draws the
+        // frame, and this one would only draw it twice.
+        if (self.idle.swap(id, .acq_rel) != 0) _ = gtk.api.g_source_remove(id);
+    }
+
+    fn wakeFrom(ctx: *anyopaque) void {
+        const self: *Surface = @ptrCast(@alignCast(ctx));
+        self.requestFrame();
     }
 
     /// The system's appearance may have changed: the next frame draws it.
@@ -208,7 +229,9 @@ pub const Surface = struct {
 
     fn onIdle(data: ?*anyopaque) callconv(.c) c_int {
         const self: *Surface = @ptrCast(@alignCast(data));
-        self.idle = 0;
+        // A request that came after this swap has a source of its own,
+        // which runs as its own idle: nothing is lost.
+        _ = self.idle.swap(0, .acq_rel);
         self.frame();
         return 0;
     }
@@ -278,13 +301,13 @@ fn onRealize(_: *gtk.Widget, data: ?*anyopaque) callconv(.c) void {
     glStart(s);
 }
 
-/// The GL area was realized: start its renderer. OpenGL is required; when it
-/// cannot start, the window closes instead of silently drawing on the CPU.
+/// The GL area was realized: start its renderer. When GTK cannot give an
+/// OpenGL context, the window goes on drawing on the CPU (`fallbackToCpu`).
 pub fn glStart(s: *Surface) void {
     if (!s.gl) return;
     s.renderer = glarea.start(s.area) catch {
-        // Not from inside the area's own signal: closing destroys the surface.
-        if (s.close_idle == 0) s.close_idle = gtk.api.g_idle_add(closeWindow, s);
+        // Not from inside the area's own signal: swapping destroys it.
+        if (s.fallback_idle == 0) s.fallback_idle = gtk.api.g_idle_add(fallbackIdle, s);
         return;
     };
     const name = if (s.renderer.?.es) "OpenGL ES" else "OpenGL";
@@ -300,11 +323,45 @@ fn noteFirstFrame(s: *Surface) void {
     if (s.window.app.debug) std.debug.print("nanoui: first-frame ({s})\n", .{s.ctx.renderer});
 }
 
-fn closeWindow(data: ?*anyopaque) callconv(.c) c_int {
+fn fallbackIdle(data: ?*anyopaque) callconv(.c) c_int {
     const s = of(data);
-    s.close_idle = 0;
-    s.window.close();
+    s.fallback_idle = 0;
+    fallbackToCpu(s);
     return 0;
+}
+
+/// GTK gave no OpenGL context: draw the window on the CPU instead, slowly
+/// rather than not at all, swapping the GL area for a drawing area. Never
+/// from inside the area's own signal, which destroys it: call it from an
+/// idle (`glStart`) or directly.
+pub fn fallbackToCpu(s: *Surface) void {
+    const win = s.window.gtkwindow orelse return;
+    if (!s.gl or s.window.closed) return;
+    std.log.warn("nanoui: no OpenGL context: drawing the window on the CPU", .{});
+    const g = &gtk.api;
+    const old = s.area;
+    if (s.tick != 0) {
+        g.gtk_widget_remove_tick_callback(old, s.tick);
+        s.tick = 0;
+    }
+    s.gl = false;
+    s.renderer = null;
+    s.ctx.renderer = "CPU";
+    s.area = g.gtk_drawing_area_new();
+    _ = g.g_object_ref_sink(s.area);
+    if (gtk.v4) {
+        // Takes the new area as the window's child, leaving the old one.
+        @import("surface_gtk4.zig").attachArea(s);
+        gtk.v4api.gtk_widget_set_visible(s.area, 1);
+        g.g_object_unref(old);
+    } else {
+        gtk.v3.gtk_widget_destroy(old);
+        g.g_object_unref(old);
+        s.attach(s.area);
+        gtk.v3.gtk_container_add(win, s.area);
+        if (g.gtk_widget_is_visible(win) != 0) gtk.v3.gtk_widget_show_all(win);
+    }
+    s.requestFrame();
 }
 
 fn onRender(_: *gtk.Widget, _: *anyopaque, data: ?*anyopaque) callconv(.c) c_int {

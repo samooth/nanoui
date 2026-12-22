@@ -12,7 +12,7 @@ Linux o de Windows.
 |---|---|---|---|---|---|
 | ventanas, entrada, temporizadores | AppKit | UIKit: pantallas unas sobre otras, touch, teclados | NativeActivity: pantallas unas sobre otras, touch, teclados, Back | GTK 4, o si no GTK 3 (cargado con `dlopen`); las ventanas `layer_shell` son superficies de capa de Wayland (gtk4-layer-shell) | Win32 |
 | texto | CoreText | CoreText | el lector TrueType de nanoui, las fuentes de Android | el lector TrueType de nanoui (`src/ui/tt/`) | lo mismo |
-| renderizado | Metal | Metal | OpenGL ES 3; CPU sin él | OpenGL en un GtkGLArea: GL 3.3 de escritorio u OpenGL ES 3, lo que dé GTK; CPU solo con `NANOUI_RENDERER=cpu` | CPU, mostrado por Direct3D 11 (una swap chain flip de DXGI; GDI sin ella) |
+| renderizado | Metal | Metal | OpenGL ES 3; CPU sin él | OpenGL en un GtkGLArea: GL 3.3 de escritorio u OpenGL ES 3, lo que dé GTK; el renderizador de CPU cuando GTK no da contexto GL, o con `NANOUI_RENDERER=cpu` | CPU, mostrado por Direct3D 11 (una swap chain flip de DXGI; GDI sin ella) |
 | iconos | SF Symbols | SF Symbols | iconos de línea dibujados por nanoui (`src/ui/icons.zig`) | los mismos | los mismos |
 | SVG (`ui.svg`) | dibujado por nanoui (`src/ui/svg.zig`) | lo mismo | lo mismo | lo mismo | lo mismo |
 | páginas (webview) | WKWebView | todavía no | todavía no | WebKitGTK (cargado con `dlopen`; [docs](linux-pages.md)) | WebView2 |
@@ -23,10 +23,13 @@ Linux o de Windows.
 
 El renderizador de CPU coincide píxel a píxel con el de Metal, y un test los
 compara; otros comparan el renderizador de OpenGL con el de CPU, con OpenGL 3.3
-y con OpenGL ES 3, en un contexto sin ventana. En Linux, OpenGL es obligatorio
-para la UI nativa: cuando GTK no puede crear un contexto, la ventana se cierra
-en lugar de caer al CPU. `NANOUI_RENDERER=cpu` pide explícitamente el
-renderizador de CPU (una ventana con forma también lo usa, para leer su forma).
+y con OpenGL ES 3, en un contexto sin ventana. En Linux una ventana de UI
+nativa dibuja con OpenGL en un GtkGLArea cuando GTK da contexto; cuando no
+puede (sin GPU, una pantalla remota), la ventana cambia el área GL por un área
+de dibujo y sigue con el renderizador de CPU: lento antes que nada
+(`Surface.fallbackToCpu`, desde un idle, nunca dentro de la señal del área).
+`NANOUI_RENDERER=cpu` pide explícitamente el renderizador de CPU (una ventana
+con forma también lo usa, para leer su forma).
 `zig build test -Dportable=true` ejecuta el texto y el renderizador de Linux y
 Windows en un Mac. Linux también se prueba en un contenedor
 (`tools/linux.Dockerfile`: GTK 3 y 4, WebKitGTK, fuentes, una pantalla virtual).
@@ -44,6 +47,42 @@ símbolos (`Options.layer_shell`, `src/linux/gtk.zig`).
 En Windows, los frames llegan a la pantalla a través de un dispositivo Direct3D 11 (hardware, o WARP si no)
 y una swap chain flip-sequential, así que redimensionar sigue siendo fluido y el contenido
 sigue anclado (`src/windows/d3d.zig`).
+
+## Frames desde otros hilos
+
+Una vista muestra estado que hacen otros hilos (un worker, un decodificador,
+la salida de un proceso). Los frames se dibujan con la entrada y mientras algo
+anima, así que un hilo con algo nuevo pide uno en vez de sondear:
+
+```zig
+c.requestFrameFromAnyThread();
+```
+
+Es seguro desde cualquier hilo mientras la ventana está abierta, y sin
+cerrojos: muchas peticiones antes de que el frame corra son un solo frame,
+dibujado en el siguiente refresco de la pantalla. El frame lee entonces el
+último estado (una instantánea que el productor cambia de forma atómica), en
+vez de que la vista consuma un elemento por petición. Pedir en cada cambio es
+el patrón; un temporizador que redibuja para ver si algo cambió dibuja lo
+mismo una y otra vez. En Linux la petición es una fuente idle de GLib (ella
+misma segura entre hilos), y despierta un bucle de GLib que estuviera
+bloqueado.
+
+## Empotrar en otro proceso
+
+`App.run` toma el bucle de eventos de la plataforma para la app. Un proceso
+que ya tiene un bucle propio (un servidor, un agente, un test) lo conserva:
+
+- `nanoui.runFor(seconds)` corre el bucle de la plataforma un rato y vuelve:
+  las ventanas hechas antes siguen recibiendo entrada, timers y respuestas.
+- `ui.Tester` corre una vista sin ventana alguna (frames, entrada e
+  instantáneas en memoria), para tests y renders headless.
+- `--nanoui-snapshot` dibuja la primera ventana nativa fuera de pantalla, sin
+  display, y termina.
+
+Así un proceso headless puede hacer su ventana oculta, conservar su bucle y
+llamar a `runFor` entre trozos de su propio trabajo; un worker con estado para
+la vista pide un frame como arriba.
 
 ## iOS
 

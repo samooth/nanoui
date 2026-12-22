@@ -27,6 +27,7 @@ pub const Api = struct {
     g_unix_fd_add: *const fn (fd: c_int, condition: c_uint, func: FdFn, data: ?*anyopaque) callconv(.c) c_uint,
     g_child_watch_add: *const fn (pid: c_int, func: ChildFn, data: ?*anyopaque) callconv(.c) c_uint,
     g_main_context_iteration: *const fn (ctx: ?*anyopaque, may_block: c_int) callconv(.c) c_int,
+    g_main_context_wakeup: *const fn (ctx: ?*anyopaque) callconv(.c) void,
     g_main_loop_new: *const fn (ctx: ?*anyopaque, running: c_int) callconv(.c) *anyopaque,
     g_main_loop_run: *const fn (loop: *anyopaque) callconv(.c) void,
     g_main_loop_quit: *const fn (loop: *anyopaque) callconv(.c) void,
@@ -284,7 +285,8 @@ pub var v4api: Api4 = undefined;
 pub var v4 = false;
 /// Only GTK 3 will do: the WebKitGTK a page needs is built for it.
 pub var force3 = false;
-var loaded = false;
+/// Atomic: another thread asks `wakeMain` whether there is a loop yet.
+var loaded = std.atomic.Value(bool).init(false);
 var display: ?bool = null;
 
 /// `NANOUI_GTK=3` asks for GTK 3.
@@ -307,22 +309,30 @@ pub fn ready() bool {
 /// installed, else GTK 3 (`wantsThree`, `force3`); false when neither is.
 /// Enough for GLib's timers and watches: `ready` starts it for windows.
 pub fn load() bool {
-    if (loaded) return true;
+    if (loaded.load(.acquire)) return true;
     if (!wantsThree() and !force3) {
         // Ahead of GTK 4, when a layer surface is coming: see `layerShellLib`.
         if (wants_layer_shell) _ = layerShellLib();
         if (std.c.dlopen("libgtk-4.so.1", .{ .LAZY = true, .GLOBAL = true })) |lib| {
             if (table(Api, lib, &api) and table(Api4, lib, &v4api)) {
                 v4 = true;
-                loaded = true;
+                loaded.store(true, .release);
                 return true;
             }
         }
     }
     const lib = std.c.dlopen("libgtk-3.so.0", .{ .LAZY = true, .GLOBAL = true }) orelse return false;
     if (!table(Api, lib, &api) or !table(Api3, lib, &v3)) return false;
-    loaded = true;
+    loaded.store(true, .release);
     return true;
+}
+
+/// From any thread: wakes GLib's main loop, so an iteration that was
+/// blocking returns to look at what another thread left for it (a flag, a
+/// queued job). Does nothing before GTK is loaded: there is no loop yet.
+pub fn wakeMain() void {
+    if (!loaded.load(.acquire)) return;
+    api.g_main_context_wakeup(null);
 }
 
 /// Each function of `T`, looked up by its field's name.
