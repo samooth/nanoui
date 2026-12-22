@@ -301,6 +301,12 @@ Exit: the isolation table below is checked on each platform, with tests.
   (a locked-down container), the renderer says so and runs unsandboxed
   rather than not at all. The renderer ping and its pages still draw: the
   channel, the frame and the fonts are open before the door closes.
+- **Phase 3, started**: a site is its scheme and registrable domain
+  (eTLD+1), from a subset of the public suffix list (`site.zig`), and a
+  renderer serves one site: a tab that navigates to another site gets a new
+  renderer process, and the old one, with the old site's page, is stopped.
+  Not yet: a cross-origin iframe in its own process, browsing context
+  groups, or renderers shared between tabs of one site.
 
 ## Rough size
 

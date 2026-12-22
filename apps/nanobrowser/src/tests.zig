@@ -25,6 +25,7 @@ test {
     _ = @import("tests_client_window.zig");
     _ = @import("shm.zig");
     _ = @import("sandbox.zig");
+    _ = @import("site.zig");
     _ = @import("transport.zig");
     _ = @import("page.zig");
     _ = @import("perf_rules.zig");

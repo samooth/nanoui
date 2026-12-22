@@ -47,9 +47,13 @@ pub fn woke(ctx: ?*anyopaque) callconv(.c) void {
 }
 
 pub fn drain(b: *Browser, t: *Tab) void {
-    const r = t.remote orelse return;
     var buf: [transport.max_message]u8 = undefined;
-    while (r.next(&buf)) |msg| fromRemote(b, t, msg);
+    // A message may take the renderer down with it (a navigation to another
+    // site gets a new one): the next is read from whatever the tab has now.
+    while (t.remote) |r| {
+        const msg = r.next(&buf) orelse break;
+        fromRemote(b, t, msg);
+    }
 }
 
 /// What the renderer of `t` says: its page's messages, as the local
@@ -205,6 +209,20 @@ fn answerFile(b: *Browser, remote_id: u32, f: client.ReadFile) void {
     defer b.gpa.free(body);
     var it: client.FileChunks = .{ .body = body };
     while (it.next()) |piece| sendTo(b, remote_id, .{ .file_data = .{ .id = f.id, .url = f.url, .body = piece.bytes, .last = piece.last } });
+}
+
+/// The tab goes to another site (`site.zig`'s key): its engine gets a
+/// renderer of its own, and the old one, which served the old site, is
+/// stopped (its page goes with it).
+pub fn restartFor(b: *Browser, t: *Tab, key: []const u8) void {
+    const io = b.io orelse return;
+    const old = t.remote orelse return;
+    const w: u32 = @intFromFloat(@max(1, b.page_size[0]));
+    const h: u32 = @intFromFloat(@max(1, b.page_size[1]));
+    t.remote = null;
+    old.stop();
+    t.remote = remote_mod.Remote.start(b.gpa, io, w, h, b, woke) catch null;
+    if (t.remote) |nr| nr.setSite(key);
 }
 
 /// A page area the frame cannot hold: a renderer with a bigger frame,

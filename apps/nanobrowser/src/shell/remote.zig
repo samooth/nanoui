@@ -31,6 +31,8 @@ pub const Remote = struct {
     /// What the page settled on, kept here (`Tab`'s when it has no page).
     url: std.ArrayList(u8) = .empty,
     title: std.ArrayList(u8) = .empty,
+    /// The site this renderer serves (`site.zig`'s key): one per process.
+    site: std.ArrayList(u8) = .empty,
     loading: bool = true,
     /// The pointer as last sent, so a move goes once.
     last_mouse: Point = .{ .x = -1e6, .y = -1e6 },
@@ -72,6 +74,7 @@ pub const Remote = struct {
         r.frame.close();
         r.url.deinit(r.gpa);
         r.title.deinit(r.gpa);
+        r.site.deinit(r.gpa);
         const gpa = r.gpa;
         gpa.destroy(r);
     }
@@ -120,5 +123,16 @@ pub const Remote = struct {
     pub fn setTitle(r: *Remote, title: []const u8) void {
         r.title.clearRetainingCapacity();
         r.title.appendSlice(r.gpa, title) catch {};
+    }
+
+    /// The site it serves now: one renderer, one site.
+    pub fn setSite(r: *Remote, site_key: []const u8) void {
+        r.site.clearRetainingCapacity();
+        r.site.appendSlice(r.gpa, site_key) catch {};
+    }
+
+    /// Whether it is the renderer for `site_key` (a fresh one serves none yet).
+    pub fn serves(r: *const Remote, site_key: []const u8) bool {
+        return r.site.items.len == 0 or std.mem.eql(u8, r.site.items, site_key);
     }
 };

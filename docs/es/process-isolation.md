@@ -321,6 +321,13 @@ tests.
   renderizador lo dice y corre sin sandbox en vez de no correr. El ping y sus
   páginas siguen dibujando: el canal, el frame y las fuentes están abiertos
   antes de cerrar la puerta.
+- **Fase 3, empezada**: un sitio es su esquema y su dominio registrable
+  (eTLD+1), con un subconjunto de la lista de sufijos públicos (`site.zig`), y
+  un renderizador sirve un solo sitio: una pestaña que navega a otro sitio
+  recibe un proceso nuevo, y el viejo, con la página del sitio anterior, se
+  para. Aún no: un iframe de otro origen en su propio proceso, grupos de
+  contextos de navegación, ni renderizadores compartidos entre pestañas del
+  mismo sitio.
 
 ## Tamaño aproximado
 

@@ -183,9 +183,23 @@ pub const Tab = struct {
     fn show(t: *Tab, req: Page.Load) void {
         const e = t.history.items[t.at];
         if (t.remote) |r| {
+            // One site per renderer: another site is another process, and
+            // this renderer (with the old site's page) is let go first.
+            var buf: [512]u8 = undefined;
+            var fba = std.heap.FixedBufferAllocator.init(&buf);
+            const site = @import("../site.zig");
+            const key = site.key(fba.allocator(), e.url) catch "";
+            if (!r.serves(key)) {
+                // A tab with a renderer is the browser's, which is who made it.
+                const b: *@import("browser.zig").Browser = @ptrCast(@alignCast(t.host.ctx));
+                @import("remote_io.zig").restartFor(b, t, key);
+                if (t.remote == null) return t.renderer.load(t.gpa, t.host, e.url, req, e.scroll);
+            } else if (r.site.items.len == 0) r.setSite(key);
             // The engine is elsewhere: told where to go, body included.
-            r.loading = true;
-            r.send(.{ .navigate = .{ .url = e.url, .post = std.mem.eql(u8, req.method, "POST"), .body = req.body } });
+            if (t.remote) |nr| {
+                nr.loading = true;
+                nr.send(.{ .navigate = .{ .url = e.url, .post = std.mem.eql(u8, req.method, "POST"), .body = req.body } });
+            }
             return;
         }
         t.renderer.load(t.gpa, t.host, e.url, req, e.scroll);
