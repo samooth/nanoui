@@ -5,6 +5,7 @@ const std = @import("std");
 const ui = @import("nanoui").ui;
 const client = @import("../client.zig");
 const remote_mod = @import("remote.zig");
+const shm = @import("../shm.zig");
 const transport = @import("../transport.zig");
 const Tab = @import("tab.zig").Tab;
 const Browser = @import("browser.zig").Browser;
@@ -62,9 +63,21 @@ pub fn fromRemote(b: *Browser, t: *Tab, msg: client.Message) void {
 
 /// What the renderer drew, and the input it is given: the page's
 /// messages carry the rest.
-pub fn view(b: *Browser, c: *ui.Context, r: *remote_mod.Remote, x: f32, y: f32, w: f32, h: f32) void {
+pub fn view(b: *Browser, c: *ui.Context, t: *Tab, r0: *remote_mod.Remote, x: f32, y: f32, w: f32, h: f32) void {
+    const want: shm.Shape = .{ .width = @intFromFloat(@max(1, w)), .height = @intFromFloat(@max(1, h)) };
+    var r = r0;
+    const now = r.frame.shape();
+    if (now.width != want.width or now.height != want.height) {
+        if (!r.reshape(want)) {
+            restart(b, t, want);
+            r = t.remote orelse return;
+        }
+    }
     const hdr = r.frame.header();
     if (hdr.width > 0 and hdr.height > 0) {
+        // Where the page goes, exactly: an image in the flow would sit a
+        // couple of points in.
+        _ = c.open(.{ .absolute = true, .offset = .{ .x = x, .y = y }, .width = .{ .px = w }, .height = .{ .px = h } }, "remote frame");
         var key_buf: [40]u8 = undefined;
         _ = ui.image(c, .{
             .key = r.key(&key_buf),
@@ -73,6 +86,7 @@ pub fn view(b: *Browser, c: *ui.Context, r: *remote_mod.Remote, x: f32, y: f32, 
             .scale = 1,
             .radius = 0,
         });
+        c.end();
     }
     // One box over it takes the input, as the page's own boxes would.
     const area = c.open(.{
@@ -84,6 +98,25 @@ pub fn view(b: *Browser, c: *ui.Context, r: *remote_mod.Remote, x: f32, y: f32, 
     _ = c.interact(area, .{ .focusable = true, .text = true });
     forwardInput(b, r, c, x, y);
     c.end();
+}
+
+/// A page area the frame cannot hold: a renderer with a bigger frame,
+/// reloaded where it was (the mapping is given at spawn, so growth is a
+/// new process; it is rare, as the first frame has room to spare).
+fn restart(b: *Browser, t: *Tab, want: shm.Shape) void {
+    const io = b.io orelse return;
+    const old = t.remote orelse return;
+    const url = b.gpa.dupe(u8, t.url()) catch return;
+    defer b.gpa.free(url);
+    t.remote = null;
+    old.stop();
+    const w = want.width + want.width / 2;
+    const h = want.height + want.height / 2;
+    t.remote = remote_mod.Remote.start(b.gpa, io, w, h, b, woke) catch null;
+    if (t.remote) |nr| {
+        _ = nr.reshape(want);
+        if (url.len > 0) nr.send(.{ .navigate = .{ .url = url } });
+    }
 }
 
 /// The window's input, in the page's own points, sent to its renderer.

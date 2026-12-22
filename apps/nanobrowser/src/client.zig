@@ -71,8 +71,9 @@ pub const Queue = struct {
 
 /// What the window asks of the renderer, on the same channel, the other way.
 pub const WindowMessage = union(enum) {
-    /// Open this address (a data: URL for HTML) and show it.
-    navigate: []const u8,
+    /// Open this address (a data: URL for HTML) and show it, with a
+    /// form's body when there is one.
+    navigate: Navigate,
     /// The page's room in the window, in points.
     resize: struct { w: u32, h: u32 },
     /// A pointer event at (x, y), in the page's own points.
@@ -82,6 +83,7 @@ pub const WindowMessage = union(enum) {
     /// A named key.
     key: Key,
 
+    pub const Navigate = struct { url: []const u8, post: bool = false, body: []const u8 = "" };
     pub const PointerKind = enum(u8) { down, move, up };
     pub const Key = enum(u8) { enter, backspace, escape, tab, left, right, up, down };
 };
@@ -93,9 +95,11 @@ pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(a);
     switch (msg) {
-        .navigate => |url| {
+        .navigate => |n| {
             try out.append(a, @intFromEnum(InTag.navigate));
-            try putString(a, &out, url);
+            try out.append(a, @intFromBool(n.post));
+            try putString(a, &out, n.url);
+            try putString(a, &out, n.body);
         },
         .resize => |r| {
             try out.append(a, @intFromEnum(InTag.resize));
@@ -125,7 +129,11 @@ pub fn decodeIn(bytes: []const u8) DecodeError!WindowMessage {
     var at: usize = 0;
     const tag = std.enums.fromInt(InTag, try take(u8, bytes, &at)) orelse return error.BadTag;
     return switch (tag) {
-        .navigate => .{ .navigate = try takeString(bytes, &at) },
+        .navigate => blk: {
+            const post = (try take(u8, bytes, &at)) != 0;
+            const url = try takeString(bytes, &at);
+            break :blk .{ .navigate = .{ .url = url, .post = post, .body = try takeString(bytes, &at) } };
+        },
         .resize => .{ .resize = .{ .w = try take(u32, bytes, &at), .h = try take(u32, bytes, &at) } },
         .pointer => .{ .pointer = .{
             .kind = std.enums.fromInt(WindowMessage.PointerKind, try take(u8, bytes, &at)) orelse return error.BadTag,
@@ -304,7 +312,8 @@ test "a window message encodes and decodes as it was" {
     defer arena.deinit();
     const a = arena.allocator();
     const cases = [_]WindowMessage{
-        .{ .navigate = "https://example.com/" },
+        .{ .navigate = .{ .url = "https://example.com/" } },
+        .{ .navigate = .{ .url = "https://example.com/form", .post = true, .body = "a=1" } },
         .{ .resize = .{ .w = 400, .h = 300 } },
         .{ .pointer = .{ .kind = .down, .x = 12.5, .y = -3 } },
         .{ .pointer = .{ .kind = .up, .x = 0, .y = 7 } },
@@ -322,7 +331,11 @@ test "a window message encodes and decodes as it was" {
                 try testing.expectEqual(p.y, got.pointer.y);
             },
             .text => |t| try testing.expectEqualStrings(t, got.text),
-            .navigate => |u| try testing.expectEqualStrings(u, got.navigate),
+            .navigate => |n| {
+                try testing.expectEqualStrings(n.url, got.navigate.url);
+                try testing.expectEqual(n.post, got.navigate.post);
+                try testing.expectEqualStrings(n.body, got.navigate.body);
+            },
             .resize => |r| try testing.expectEqual(r.w, got.resize.w),
             .key => |k| try testing.expectEqual(k, got.key),
         }

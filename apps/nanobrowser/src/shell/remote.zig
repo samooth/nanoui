@@ -36,8 +36,11 @@ pub const Remote = struct {
         defer gpa.free(exe);
         var ends = try transport.Channel.pair(io);
         errdefer ends[1].close();
-        const frame = try shm.Frame.create(w, h);
+        // Room to grow: the shape inside follows the page's area, the mapping
+        // stays (a new viewport writes the header, not the mapping).
+        const frame = try shm.Frame.create(@max(w + w / 2, w), @max(h + h / 2, h));
         errdefer frame.close();
+        frame.setShape(.{ .width = w, .height = h });
         var len_buf: [24]u8 = undefined;
         const len = try std.fmt.bufPrint(&len_buf, "{d}", .{frame.mem.len});
         const child = try std.process.spawn(io, .{
@@ -47,8 +50,8 @@ pub const Remote = struct {
         });
         ends[0].close();
         r.* = .{ .gpa = gpa, .child = child, .ch = ends[1], .frame = frame };
-        r.watch = nanoui.fdwatch.readable(r.ch.fd, r, wake) catch null;
-        _ = wake_ctx;
+        // The handler's context is the caller's (the browser), not this.
+        r.watch = nanoui.fdwatch.readable(r.ch.fd, wake_ctx, wake) catch null;
         return r;
     }
 
@@ -89,6 +92,14 @@ pub const Remote = struct {
     /// A name for the frame as it is: an image is cached by its key.
     pub fn key(r: *Remote, out: []u8) []const u8 {
         return std.fmt.bufPrint(out, "renderer-frame-{d}", .{@as(*const Remote, r).frame.header().epoch}) catch "renderer-frame";
+    }
+
+    /// The view the page draws: false when the mapping is too small and a
+    /// renderer with a bigger frame is needed.
+    pub fn reshape(r: *Remote, s: shm.Shape) bool {
+        if (!r.frame.fits(s)) return false;
+        r.frame.setShape(s);
+        return true;
     }
 
     pub fn setUrl(r: *Remote, url: []const u8) void {

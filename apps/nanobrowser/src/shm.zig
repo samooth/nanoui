@@ -11,11 +11,20 @@ pub const Header = extern struct {
     /// Atomic: a plain field so the struct stays extern, with atomic loads and
     /// stores on it.
     epoch: u32 = 0,
+    /// A seqlock over the shape: odd while it is written, even when settled.
+    shape_seq: u32 = 0,
+    /// The view now drawn: at most the mapping's columns and rows.
     width: u32 = 0,
     height: u32 = 0,
-    /// Bytes a row: four a pixel, BGRA as the rasterizer writes them.
+    /// Bytes a row of the mapping: four a pixel, BGRA as the rasterizer writes
+    /// them. It does not change with the shape.
     stride: u32 = 0,
+    /// Rows the mapping holds.
+    rows: u32 = 0,
 };
+
+/// The view a frame draws: what the window gives the page.
+pub const Shape = struct { width: u32, height: u32 };
 
 /// A frame of pixels after the header, mapped.
 pub const Frame = struct {
@@ -29,6 +38,38 @@ pub const Frame = struct {
     pub fn pixels(f: Frame) []u8 {
         const h = f.header();
         return f.mem[@sizeOf(Header)..][0 .. h.stride * h.height];
+    }
+
+    /// The shape now drawn, read so that no half-written one comes back.
+    pub fn shape(f: Frame) Shape {
+        const h = f.header();
+        while (true) {
+            const a = @atomicLoad(u32, &h.shape_seq, .acquire);
+            if (a % 2 == 1) continue;
+            const s: Shape = .{ .width = h.width, .height = h.height };
+            if (a == @atomicLoad(u32, &h.shape_seq, .acquire)) return s;
+        }
+    }
+
+    /// Changes the view drawn, not the mapping: the writer sees it whole.
+    pub fn setShape(f: Frame, s: Shape) void {
+        const h = f.header();
+        const seq = @atomicLoad(u32, &h.shape_seq, .monotonic);
+        @atomicStore(u32, &h.shape_seq, seq +% 1, .release);
+        h.width = s.width;
+        h.height = s.height;
+        @atomicStore(u32, &h.shape_seq, seq +% 2, .release);
+    }
+
+    /// What the mapping can hold, at most.
+    pub fn room(f: Frame) Shape {
+        const h = f.header();
+        return .{ .width = h.stride / 4, .height = h.rows };
+    }
+
+    pub fn fits(f: Frame, s: Shape) bool {
+        const room_ = f.room();
+        return s.width <= room_.width and s.height <= room_.height;
     }
 
     /// How long a mapping of `w` by `h` is.
@@ -54,7 +95,7 @@ pub const Frame = struct {
         errdefer _ = std.c.close(fd);
         if (std.c.ftruncate(fd, @intCast(len)) != 0) return error.SharedMemoryFailed;
         const f: Frame = .{ .fd = fd, .mem = try posix.mmap(null, len, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED }, fd, 0) };
-        f.header().* = .{ .width = w, .height = h, .stride = w * 4 };
+        f.header().* = .{ .width = w, .height = h, .stride = w * 4, .rows = h };
         return f;
     }
 
@@ -90,6 +131,17 @@ pub const Frame = struct {
 };
 
 const testing = std.testing;
+
+test "a frame's shape changes without remapping, read whole" {
+    var f = try Frame.create(8, 4);
+    defer f.close();
+    try testing.expectEqual(Shape{ .width = 8, .height = 4 }, f.shape());
+    f.setShape(.{ .width = 5, .height = 3 });
+    try testing.expectEqual(Shape{ .width = 5, .height = 3 }, f.shape());
+    try testing.expect(f.fits(.{ .width = 8, .height = 4 }));
+    try testing.expect(!f.fits(.{ .width = 9, .height = 4 }));
+    try testing.expectEqual(Shape{ .width = 8, .height = 4 }, f.room());
+}
 
 test "a frame is written by one mapping and read by the other" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;

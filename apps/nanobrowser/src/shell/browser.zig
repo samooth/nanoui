@@ -350,7 +350,7 @@ pub const Browser = struct {
         b.page_size = .{ w, h };
         if (t.remote) |r| {
             if (!t.isEmpty()) {
-                remote_io.view(b, c, r, x, y, w, h);
+                remote_io.view(b, c, t, r, x, y, w, h);
                 b.drain(c);
                 return;
             }

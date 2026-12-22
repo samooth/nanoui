@@ -43,7 +43,7 @@ fn drawn(px: []const u8) usize {
 /// The browser side, for a check: makes a channel and a frame, starts this
 /// same binary as a renderer (stdin the channel, stdout the frame), asks it
 /// for a page, then clicks in it, and reads what changed.
-const default_page = "<title>hi</title><input>";
+const default_page = "data:text/html,<title>hi</title><input>";
 
 fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     var ends = try transport.Channel.pair(io);
@@ -60,7 +60,7 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     });
     ends[0].close();
     var buf: [transport.max_message]u8 = undefined;
-    const ask = try client.encodeIn(gpa, .{ .navigate = page });
+    const ask = try client.encodeIn(gpa, .{ .navigate = .{ .url = page } });
     defer gpa.free(ask);
     try ends[1].send(ask);
     var tries: u32 = 0;
@@ -98,6 +98,13 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     std.debug.print("renderer frame after text: epoch {d}, {d} pixels drawn\n", .{ seen, with_text });
     if (with_text <= after) return error.TextDidNothing;
 
+    // The window's page area shrinks: the same mapping draws a smaller view.
+    frame.setShape(.{ .width = 200, .height = 150 });
+    seen = frame.wait(seen);
+    const small = frame.shape();
+    std.debug.print("renderer frame after a resize: {d}x{d}, epoch {d}\n", .{ small.width, small.height, seen });
+    if (small.width != 200 or small.height != 150) return error.ResizeIgnored;
+
     ends[1].close();
     const term = try child.wait(io);
     if (term != .exited or term.exited != 0) return error.RendererFailed;
@@ -111,7 +118,7 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     defer frame.closeMapping();
     var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch, .frame = frame };
     // Points, as the window measures: a frame's pixels are its points.
-    const size = frame.header();
+    const size = frame.shape();
     try engine.tester.init(gpa, .init(&engine, Engine.view), .{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height), .scale = 1 });
     // Last in, first out: the page goes (and is retired), what it retired is
     // freed, then the frame that drew it.
@@ -153,6 +160,12 @@ const Engine = struct {
 
     /// A frame, and if anything changed, its pixels published.
     fn tick(e: *Engine) void {
+        // The window's page area changed: the same frame draws a new view.
+        const s = e.frame.shape();
+        if (s.width != @as(u32, @intFromFloat(@max(1, e.tester.size.w))) or s.height != @as(u32, @intFromFloat(@max(1, e.tester.size.h)))) {
+            e.tester.size = .{ .w = @floatFromInt(s.width), .h = @floatFromInt(s.height) };
+            e.dirty = true;
+        }
         e.tester.frame();
         if (!e.dirty) return;
         e.dirty = false;
@@ -188,8 +201,8 @@ const Engine = struct {
 
     fn viewport(ctx: *anyopaque) [2]f32 {
         const e: *Engine = @ptrCast(@alignCast(ctx));
-        const h = e.frame.header();
-        return .{ @floatFromInt(h.width), @floatFromInt(h.height) };
+        const s = e.frame.shape();
+        return .{ @floatFromInt(s.width), @floatFromInt(s.height) };
     }
 
     fn retire(ctx: *anyopaque, page: *Page) void {
@@ -200,13 +213,14 @@ const Engine = struct {
         };
     }
 
-    /// Opens `url`, drawing frames until the page settles.
-    fn load(e: *Engine, url: []const u8) void {
+    /// Opens `req.url`, with a form's body when it carries one, drawing
+    /// frames until the page settles.
+    fn load(e: *Engine, req: client.WindowMessage.Navigate) void {
         if (e.page) |p| p.destroy();
         e.page = null;
         const p = Page.create(e.gpa, e.host()) catch return;
         e.page = p;
-        p.load(url, .{});
+        p.load(req.url, .{ .method = if (req.post) "POST" else "GET", .body = req.body });
         var waited: u32 = 0;
         while (waited < 2000) : (waited += 1) {
             e.tick();
@@ -221,7 +235,7 @@ const Engine = struct {
     fn input(e: *Engine, msg: client.WindowMessage) void {
         const c = &e.tester.ctx;
         switch (msg) {
-            .navigate => |url| return e.load(url),
+            .navigate => |n| return e.load(n),
             // The frame's size is fixed for now.
             .resize => return,
             .pointer => |p| {

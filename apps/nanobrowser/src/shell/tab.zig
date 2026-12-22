@@ -183,10 +183,9 @@ pub const Tab = struct {
     fn show(t: *Tab, req: Page.Load) void {
         const e = t.history.items[t.at];
         if (t.remote) |r| {
-            // The engine is elsewhere: told where to go (a form's body is
-            // not carried yet).
+            // The engine is elsewhere: told where to go, body included.
             r.loading = true;
-            r.send(.{ .navigate = e.url });
+            r.send(.{ .navigate = .{ .url = e.url, .post = std.mem.eql(u8, req.method, "POST"), .body = req.body } });
             return;
         }
         t.renderer.load(t.gpa, t.host, e.url, req, e.scroll);

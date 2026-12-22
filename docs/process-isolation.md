@@ -277,8 +277,10 @@ Exit: the isolation table below is checked on each platform, with tests.
   reads the changed frames. The browser draws that frame where the page
   goes (`ui.image` of the mapped pixels), forwards pointer, text and keys to
   the renderer, and takes its messages as a local engine's would:
-  `NANOBROWSER_REMOTE=1` turns it on. Not yet: the renderer's frame
-  re-sizing with the window, form bodies, and the sandbox that follows.
+  `NANOBROWSER_REMOTE=1` turns it on. The frame follows the window (a
+  seqlock in its header, the mapping kept while it fits: the renderer
+  re-sizes the view without remapping) and a form's body crosses with
+  its navigation. Not yet: the sandbox that follows.
 
 ## Rough size
 
