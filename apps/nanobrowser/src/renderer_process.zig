@@ -66,10 +66,16 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     var tries: u32 = 0;
     while (tries < 4000) : (tries += 1) {
         const got = try client.decode(try ends[1].recv(&buf));
-        if (got.message != .loaded) continue;
-        std.debug.print("renderer page: title '{s}' at {s}\n", .{ got.message.loaded.title, got.message.loaded.url[0..@min(got.message.loaded.url.len, 30)] });
-        if (!std.mem.eql(u8, got.message.loaded.title, "hi")) return error.BadAnswer;
-        break;
+        switch (got.message) {
+            // This process is the browser here: it has the files.
+            .read_file => |f| try answerFile(gpa, io, &ends[1], f),
+            .loaded => |l| {
+                std.debug.print("renderer page: title '{s}' at {s}\n", .{ l.title, l.url[0..@min(l.url.len, 30)] });
+                if (!std.mem.eql(u8, l.title, "hi")) return error.BadAnswer;
+                break;
+            },
+            else => {},
+        }
     } else return error.NoAnswer;
     const first = frame.wait(0);
     const before = drawn(frame.pixels());
@@ -110,12 +116,31 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     if (term != .exited or term.exited != 0) return error.RendererFailed;
 }
 
+/// The ping's side of a file's read: this process has the files, so it reads
+/// it and sends it back in pieces the channel can carry.
+fn answerFile(gpa: std.mem.Allocator, io: Io, ch: *transport.Channel, f: client.ReadFile) !void {
+    const path = if (std.mem.startsWith(u8, f.url, "file://")) f.url["file://".len..] else "";
+    const body = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 << 20)) catch |e| {
+        return sendFileData(gpa, ch, .{ .id = f.id, .url = f.url, .err = @errorName(e), .last = true });
+    };
+    defer gpa.free(body);
+    var it: client.FileChunks = .{ .body = body };
+    while (it.next()) |piece| try sendFileData(gpa, ch, .{ .id = f.id, .url = f.url, .body = piece.bytes, .last = piece.last });
+}
+
+fn sendFileData(gpa: std.mem.Allocator, ch: *transport.Channel, f: client.FileData) !void {
+    const bytes = try client.encodeIn(gpa, .{ .file_data = f });
+    defer gpa.free(bytes);
+    try ch.send(bytes);
+}
+
 /// The renderer side: its stdin is the channel, its stdout the frame, and
 /// its drawing offscreen. It frames while it waits, and reads what comes.
 fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     var ch: transport.Channel = .{ .io = io, .fd = std.posix.STDIN_FILENO };
-    // The network is the browser's: requests cross the channel.
+    // The network and the files are the browser's: requests cross the channel.
     @import("fetch.zig").enable(gpa, &ch);
+    @import("files.zig").enable(gpa, &ch);
     const frame = try shm.Frame.open(std.posix.STDOUT_FILENO, frame_len);
     defer frame.closeMapping();
     var engine: Engine = .{ .gpa = gpa, .tester = undefined, .ch = &ch, .frame = frame };
@@ -124,6 +149,7 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     try engine.tester.init(gpa, .init(&engine, Engine.view), .{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height), .scale = 1 });
     // Last in, first out: the page goes (and is retired), what it retired is
     // freed, then the frame that drew it.
+    defer @import("files.zig").deinit();
     defer @import("fetch.zig").deinit();
     defer engine.tester.deinit();
     defer engine.retired.deinit(gpa);
@@ -230,6 +256,9 @@ const Engine = struct {
             nanoui.runFor(0.002);
             if (e.page == null or !e.page.?.isLoading()) break;
         }
+        // Still waiting: its answer comes through the channel, read outside
+        // this call, and drawing it then is one frame, not an empty one now.
+        if (e.page != null and e.page.?.isLoading()) return;
         e.dirty = true;
         e.tick();
     }
@@ -254,6 +283,7 @@ const Engine = struct {
             },
             .text => |t| c.input.chars = t,
             .fetch_done => |f| @import("fetch.zig").answered(f),
+            .file_data => |f| @import("files.zig").answered(f),
             .key => |k| c.input.key = switch (k) {
                 .enter => .enter,
                 .backspace => .backspace,

@@ -283,7 +283,11 @@ Exit: the isolation table below is checked on each platform, with tests.
   its navigation. The renderer's HTTP goes to the browser too: `fetch.zig`
   sends the request over the channel, the browser process makes it with
   nanoui.http (it has the network) and the answer comes back to the
-  callback that asked. Not yet: files, and the sandbox that follows.
+  callback that asked. Files cross the same way: `files.zig` sends a
+  `file://` read to the browser, which has the user's files, and its bytes
+  come back in pieces the channel can carry; `data:` URLs stay in the
+  renderer, which decodes them itself. Not yet: fonts (the text system
+  still reads them), and the sandbox that follows.
 
 ## Rough size
 

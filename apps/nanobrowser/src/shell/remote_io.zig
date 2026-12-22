@@ -59,6 +59,7 @@ pub fn fromRemote(b: *Browser, t: *Tab, msg: client.Message) void {
             if (u.pushed) t.pushed(null, u.url) else t.settled(u.url);
         },
         .fetch => |f| startFetch(b, r.id, f),
+        .read_file => |f| answerFile(b, r.id, f),
         .redraw, .history => {},
     }
     b.dirty = true;
@@ -159,19 +160,36 @@ fn freeFetched(k: *Fetched) void {
 
 fn fetched(k: *Fetched, res: nanoui.http.Response) void {
     defer freeFetched(k);
-    // The tab may be gone, or have another renderer by now.
-    for (k.browser.tabs.items) |t| {
+    var out: client.FetchDone = .{ .id = k.fetch_id, .status = res.status, .url = res.url, .err = res.err, .body = res.body };
+    for (res.headers) |h| {
+        if (out.header_count == client.max_headers) break;
+        out.headers[out.header_count] = .{ .name = h.name, .value = h.value };
+        out.header_count += 1;
+    }
+    sendTo(k.browser, k.remote_id, .{ .fetch_done = out });
+}
+
+/// To the renderer `remote_id`, if the tab holding it still exists.
+fn sendTo(b: *Browser, remote_id: u32, msg: client.WindowMessage) void {
+    for (b.tabs.items) |t| {
         const r = t.remote orelse continue;
-        if (r.id != k.remote_id) continue;
-        var out: client.FetchDone = .{ .id = k.fetch_id, .status = res.status, .url = res.url, .err = res.err, .body = res.body };
-        for (res.headers) |h| {
-            if (out.header_count == client.max_headers) break;
-            out.headers[out.header_count] = .{ .name = h.name, .value = h.value };
-            out.header_count += 1;
-        }
-        r.send(.{ .fetch_done = out });
+        if (r.id != remote_id) continue;
+        r.send(msg);
         return;
     }
+}
+
+/// The renderer asked for a file: read here, in the process with the user's
+/// files, and sent back in pieces the channel can carry.
+fn answerFile(b: *Browser, remote_id: u32, f: client.ReadFile) void {
+    const io = b.io orelse return sendTo(b, remote_id, .{ .file_data = .{ .id = f.id, .url = f.url, .err = "NoIo", .last = true } });
+    const path = if (std.mem.startsWith(u8, f.url, "file://")) f.url["file://".len..] else "";
+    const body = std.Io.Dir.cwd().readFileAlloc(io, path, b.gpa, .limited(64 << 20)) catch |e| {
+        return sendTo(b, remote_id, .{ .file_data = .{ .id = f.id, .url = f.url, .err = @errorName(e), .last = true } });
+    };
+    defer b.gpa.free(body);
+    var it: client.FileChunks = .{ .body = body };
+    while (it.next()) |piece| sendTo(b, remote_id, .{ .file_data = .{ .id = f.id, .url = f.url, .body = piece.bytes, .last = piece.last } });
 }
 
 /// A page area the frame cannot hold: a renderer with a bigger frame,

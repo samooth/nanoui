@@ -144,7 +144,8 @@ pub const Browser = struct {
     fn received(b: *Browser, c: *ui.Context, page: *Page, msg: client.Message) void {
         const t = b.tabOf(page) orelse return;
         switch (msg) {
-            .fetch => {},
+            // A local engine has the network and the files itself.
+            .fetch, .read_file => {},
             .navigate => |to| {
                 if (to.new_tab) {
                     b.newTab(to.url) catch {};

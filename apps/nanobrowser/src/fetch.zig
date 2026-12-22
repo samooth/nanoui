@@ -32,7 +32,9 @@ pub fn deinit() void {
 
 /// http.fetch; in a renderer, the same request sent over the channel.
 pub fn fetch(a: std.mem.Allocator, req: http.Request, ctx: anytype, comptime done: fn (@TypeOf(ctx), http.Response) void) void {
+    // A data: URL is its own bytes: nothing for the browser to do.
     const ch = channel orelse return http.fetch(a, req, ctx, done);
+    if (std.ascii.startsWithIgnoreCase(req.url, "data:")) return http.fetch(a, req, ctx, done);
     const Ctx = @TypeOf(ctx);
     if (comptime @typeInfo(Ctx) != .pointer) @compileError("a fetch context must be a pointer");
     const Call = struct {

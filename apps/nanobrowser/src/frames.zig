@@ -103,7 +103,7 @@ fn hostOf(f: *Frame) Page.Host {
 fn childSend(ctx: *anyopaque, page: *Page, msg: @import("client.zig").Message) void {
     const f = frameFrom(ctx);
     switch (msg) {
-        .fetch => {},
+        .fetch, .read_file => {},
         .navigate => |to| {
             if (to.new_tab) {
                 if (f.sandbox.popups) f.owner.host.send(f.owner.host.ctx, f.owner, .{ .navigate = to });

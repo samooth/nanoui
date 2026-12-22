@@ -295,9 +295,18 @@ tests.
   lee la respuesta que devuelve. El motor de la página ahora corre en el hijo,
   en un frame de nanoui offscreen (`ui.Tester`, sin ventana): una página
   `data:` se parsea, se calcula su layout y se dibuja allí, y el mensaje
-  "loaded" de la propia página lleva su título de vuelta al padre. Aún no:
-  frames de píxeles por memoria compartida, composición en el padre, ni la
-  entrada yendo al revés.
+  "loaded" de la propia página lleva su título de vuelta al padre. El frame
+  va por memoria compartida y sigue a la ventana (un seqlock en su cabecera,
+  el mapeo se conserva mientras quepa: el renderizador redimensiona la vista
+  sin remapear), y el cuerpo de un formulario cruza con su navegación. La red
+  del renderizador va al navegador: `fetch.zig` manda la petición por el
+  canal, el proceso navegador la hace con nanoui.http (tiene la red) y la
+  respuesta vuelve al callback que la pidió. Los ficheros cruzan igual
+  (`files.zig`): un documento `file://` lo lee el navegador, que tiene los
+  ficheros del usuario, y sus bytes vuelven en trozos que el canal puede
+  llevar; las URLs `data:` se quedan en el renderizador, que las decodifica
+  él mismo. Aún no: las fuentes (el sistema de texto las lee él), ni el
+  sandbox que sigue.
 
 ## Tamaño aproximado
 

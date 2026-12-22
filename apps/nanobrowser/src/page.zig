@@ -323,7 +323,7 @@ pub const Page = struct {
             return;
         }
         if (std.mem.startsWith(u8, dest, "file://")) {
-            loader.readFile(p, dest);
+            @import("files.zig").request(p, dest);
             return;
         }
         // A device that says it has no network has the answer already:
