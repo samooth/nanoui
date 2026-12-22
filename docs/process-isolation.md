@@ -293,11 +293,14 @@ Exit: the isolation table below is checked on each platform, with tests.
 - **The sandbox, on Linux** (`sandbox.zig`): the renderer unshares a user
   namespace of its own (with a mount and network namespace it owns), chroots
   into a root with nothing in it, and installs a seccomp filter that refuses
-  sockets. A probe at startup checks that `socket()` and `open("/etc/passwd")`
-  fail, logging what stayed open; where `unshare` is not permitted (a
-  locked-down container), the renderer says so and runs unsandboxed rather
-  than not at all. The renderer ping and its pages still draw: the channel,
-  the frame and the fonts are open before the door closes.
+  sockets. It is capped at 2 GiB of address space, 1 MiB written to a file
+  and an hour of CPU (backstops, not budgets), and the browser runs six
+  renderers at once: past that a tab's engine stays in process. A probe at
+  startup checks that `socket()` and `open("/etc/passwd")` fail and reads
+  the caps back, logging what stayed open; where `unshare` is not permitted
+  (a locked-down container), the renderer says so and runs unsandboxed
+  rather than not at all. The renderer ping and its pages still draw: the
+  channel, the frame and the fonts are open before the door closes.
 
 ## Rough size
 

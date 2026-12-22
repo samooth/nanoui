@@ -26,7 +26,8 @@ pub fn main(gpa: std.mem.Allocator, io: Io, args: []const []const u8) bool {
         const sandbox = @import("sandbox.zig");
         const r = sandbox.enter();
         const p = sandbox.probe();
-        std.debug.print("sandbox: user={} mount={} net={} root={} seccomp={} | socket={} passwd={}\n", .{ r.user, r.mount, r.net, r.root, r.seccomp, p.socket, p.passwd });
+        const l = sandbox.readLimits();
+        std.debug.print("sandbox: user={} mount={} net={} root={} seccomp={} limits={} | socket={} passwd={} | as={d} fsize={d} cpu={d}\n", .{ r.user, r.mount, r.net, r.root, r.seccomp, r.limits, p.socket, p.passwd, l.address_space, l.file_size, l.cpu_seconds });
         return true;
     }
     if (std.mem.eql(u8, args[1], "--renderer")) {

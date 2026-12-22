@@ -20,11 +20,18 @@ pub const Report = struct {
     net: bool = false,
     root: bool = false,
     seccomp: bool = false,
+    limits: bool = false,
 
     pub fn sandboxed(r: Report) bool {
-        return r.user and r.mount and r.net and r.root and r.seccomp;
+        return r.user and r.mount and r.net and r.root and r.seccomp and r.limits;
     }
 };
+
+/// The caps put on the renderer: backstops against a runaway page, not
+/// budgets. A page that needs more than these is not a page.
+pub const address_space: u64 = 2 << 30; // 2 GiB mapped, JIT included
+pub const file_size: u64 = 1 << 20; // it writes no files; its log fits
+pub const cpu_seconds: u64 = 3600; // an hour of CPU, then the kernel ends it
 
 /// Whether the address space is as closed as it gets.
 pub const Probe = struct {
@@ -73,7 +80,34 @@ pub fn enter() Report {
     if (linux.errno(linux.prctl(@intFromEnum(linux.PR.SET_NO_NEW_PRIVS), 1, 0, 0, 0)) != .SUCCESS) return r;
     var prog: SockFprog = .{ .len = filter.len, .filter = &filter };
     if (linux.errno(linux.prctl(@intFromEnum(linux.PR.SET_SECCOMP), linux.SECCOMP.MODE.FILTER, @intFromPtr(&prog), 0, 0)) == .SUCCESS) r.seccomp = true;
+    r.limits = setLimits();
     return r;
+}
+
+fn setLimits() bool {
+    var ok = true;
+    ok = setLimit(.AS, address_space) and ok;
+    ok = setLimit(.FSIZE, file_size) and ok;
+    ok = setLimit(.CPU, cpu_seconds) and ok;
+    return ok;
+}
+
+fn setLimit(resource: linux.rlimit_resource, value: u64) bool {
+    const lim: linux.rlimit = .{ .cur = value, .max = value };
+    return linux.errno(linux.setrlimit(resource, &lim)) == .SUCCESS;
+}
+
+/// What the process is capped at, read back from the kernel.
+pub const Limits = struct { address_space: u64 = 0, file_size: u64 = 0, cpu_seconds: u64 = 0 };
+
+pub fn readLimits() Limits {
+    var out: Limits = .{};
+    if (comptime !enabled) return out;
+    var lim: linux.rlimit = undefined;
+    if (linux.errno(linux.getrlimit(.AS, &lim)) == .SUCCESS) out.address_space = lim.cur;
+    if (linux.errno(linux.getrlimit(.FSIZE, &lim)) == .SUCCESS) out.file_size = lim.cur;
+    if (linux.errno(linux.getrlimit(.CPU, &lim)) == .SUCCESS) out.cpu_seconds = lim.cur;
+    return out;
 }
 
 /// What the process can still reach: run after `enter`.

@@ -11,11 +11,26 @@ const transport = @import("../transport.zig");
 const Tab = @import("tab.zig").Tab;
 const Browser = @import("browser.zig").Browser;
 
+/// As many renderer processes at once: a page can't take the machine by
+/// opening tabs. Beyond it a tab's engine runs in process, as it did.
+pub const max_remotes = 6;
+
+/// The renderers running now.
+pub fn remotes(b: *const Browser) usize {
+    var n: usize = 0;
+    for (b.tabs.items) |t| n += @intFromBool(t.remote != null);
+    return n;
+}
+
 /// The engine of `t` in its process, if the event loop can carry its
-/// messages.
+/// messages and the cap allows another.
 pub fn start(b: *Browser, t: *Tab) void {
     const io = b.io orelse return;
     if (t.remote != null) return;
+    if (remotes(b) >= max_remotes) {
+        std.log.warn("nanobrowser: {d} renderers already running; this tab's engine stays in process", .{max_remotes});
+        return;
+    }
     const w: u32 = @intFromFloat(@max(1, b.page_size[0]));
     const h: u32 = @intFromFloat(@max(1, b.page_size[1]));
     t.remote = remote_mod.Remote.start(b.gpa, io, w, h, b, woke) catch |e| blk: {
