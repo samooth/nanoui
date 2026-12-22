@@ -13,6 +13,7 @@
 //! time) and can write beside itself takes part; elsewhere the updater
 //! stays `off`.
 const std = @import("std");
+const compat = @import("compat.zig");
 const builtin = @import("builtin");
 const update = @import("update.zig");
 const Updater = update.Updater;
@@ -176,7 +177,7 @@ pub fn relaunch(u: *Updater) void {
 
 fn run(a: std.mem.Allocator, io: std.Io, argv: []const []const u8) ![]const u8 {
     const r = try std.process.run(a, io, .{ .argv = argv, .stdout_limit = .limited(1 << 20), .stderr_limit = .limited(1 << 20) });
-    if (!r.term.success()) return error.CommandFailed;
+    if (!compat.termSuccess(r.term)) return error.CommandFailed;
     return r.stdout;
 }
 

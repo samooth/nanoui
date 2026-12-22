@@ -301,11 +301,14 @@ const PageTestServer = struct {
         }
         var rbuf: [2048]u8 = undefined;
         var used: usize = 0;
+        var net_buf: [512]u8 = undefined;
+        var net_reader = st.reader(testing.io, &net_buf);
         while (used < rbuf.len and !self.stop.load(.acquire)) {
             var vecs = [1][]u8{rbuf[used..]};
-            const res = st.readWithControl(testing.io, &vecs, &.{}) catch break;
-            if (res.data_len == 0) break;
-            used += res.data_len;
+
+            const n = net_reader.interface.readVec(&vecs) catch break;
+            if (n == 0) break;
+            used += n;
             if (std.mem.indexOf(u8, rbuf[0..used], "\r\n\r\n") != null) break;
         }
         const req = rbuf[0..used];
@@ -362,11 +365,14 @@ test "PageTestServer answers concurrent request while another socket sits idle" 
 
     var rbuf: [2048]u8 = undefined;
     var used: usize = 0;
+    var net_buf: [512]u8 = undefined;
+    var net_reader = active.reader(testing.io, &net_buf);
     while (used < rbuf.len) {
         var vecs = [1][]u8{rbuf[used..]};
-        const res = try active.readWithControl(testing.io, &vecs, &.{});
-        if (res.data_len == 0) break;
-        used += res.data_len;
+
+        const n = net_reader.interface.readVec(&vecs) catch break;
+        if (n == 0) break;
+        used += n;
     }
     const resp = rbuf[0..used];
     try testing.expect(std.mem.startsWith(u8, resp, "HTTP/1.1 200 OK\r\n"));

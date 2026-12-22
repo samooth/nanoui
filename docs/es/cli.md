@@ -9,7 +9,7 @@ una ventana GUI salvo que ejecutes `nui run` (o `nui dev`).
 
 ## Instalación
 
-Requisitos: **Zig 0.17.0** (más el SDK de macOS / Xcode en macOS, GTK 4 o
+Requisitos: **Zig 0.16.0 o 0.17.0** (más el SDK de macOS / Xcode en macOS, GTK 4 o
 GTK 3 en tiempo de ejecución en Linux).
 
 Desde un checkout de nanoui:

@@ -62,7 +62,8 @@ zig build run-hello      # the webview example
 zig build test           # unit and widget tests
 ```
 
-You need Zig 0.17.0, plus the macOS SDK on a Mac (Xcode or the Command Line
+You need Zig 0.16.0 or 0.17.0 (0.17 is the primary: with 0.16, HTTPS uses
+std's HTTP/1.1 client instead of http-zig's HTTP/2), plus the macOS SDK on a Mac (Xcode or the Command Line
 Tools). Linux apps need GTK 3, and WebKitGTK for web pages, only at run time.
 
 `--recursive` also fetches the apps, which live in their own repositories as

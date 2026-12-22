@@ -142,7 +142,8 @@ pub fn build(b: *std.Build) void {
     }
     // Elsewhere GTK is loaded when the app starts (dlopen): nothing to link.
     // HTTP there is http-zig's (nanoui.http), fetched only for those targets.
-    if (os != .macos and os != .ios and os != .wasi) {
+    // http_zig is 0.17's: with 0.16 std's client does https.
+    if (@import("builtin").zig_version.minor >= 17 and os != .macos and os != .ios and os != .wasi) {
         if (b.lazyDependency("http_zig", .{ .target = target, .optimize = optimize })) |d| nanoui.addImport("http_zig", d.module("http_zig"));
     }
 

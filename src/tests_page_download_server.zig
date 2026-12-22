@@ -117,11 +117,14 @@ pub const AttachmentServer = struct {
         }
         var rbuf: [2048]u8 = undefined;
         var used: usize = 0;
+        var net_buf: [512]u8 = undefined;
+        var net_reader = st.reader(testing.io, &net_buf);
         while (used < rbuf.len and !self.stop.load(.acquire)) {
             var vecs = [1][]u8{rbuf[used..]};
-            const res = st.readWithControl(testing.io, &vecs, &.{}) catch break;
-            if (res.data_len == 0) break;
-            used += res.data_len;
+
+            const n = net_reader.interface.readVec(&vecs) catch break;
+            if (n == 0) break;
+            used += n;
             if (std.mem.indexOf(u8, rbuf[0..used], "\r\n\r\n") != null) break;
         }
         const req = rbuf[0..used];

@@ -67,11 +67,15 @@ fn readPath(allocator: std.mem.Allocator, io: std.Io, path: []const u8, max_byte
     // Apply the byte limit to the opened file, including writes after stat.
     var buffer: [4096]u8 = undefined;
     var reader = file.readerStreaming(io, &buffer);
-    const bytes = reader.interface.allocRemaining(allocator, .limited(max_bytes)) catch |err| switch (err) {
+    // One more than the limit: 0.16's allocRemaining calls a read that ends
+    // exactly at the limit too long before it sees the end of the file.
+    const cap = if (max_bytes == std.math.maxInt(usize)) max_bytes else max_bytes + 1;
+    const bytes = reader.interface.allocRemaining(allocator, .limited(cap)) catch |err| switch (err) {
         error.StreamTooLong => return error.FileTooLarge,
         else => return err,
     };
     errdefer allocator.free(bytes);
+    if (bytes.len > max_bytes) return error.FileTooLarge;
     const name = try allocator.dupe(u8, std.fs.path.basename(path));
     return .{ .file = .{ .name = name, .bytes = bytes } };
 }

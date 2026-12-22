@@ -268,7 +268,7 @@ test "a destroyed tray gives its bus name back" {
     const gpa = std.testing.allocator;
     const t = try tray_mod.Tray.create(gpa, "nanoui-tests", .{ .title = "gone" });
     // `destroy` frees the tray's copy of the name.
-    const name = try gpa.printSentinel("{s}", .{t.name.?}, 0);
+    const name = try std.fmt.allocPrintSentinel(gpa, "{s}", .{t.name.?}, 0);
     defer gpa.free(name);
     const conn = t.conn.?;
     // A ref of our own: the item's is released with it, the bus's own stays.

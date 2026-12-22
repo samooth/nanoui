@@ -1,6 +1,7 @@
 # AGENTS.md
 
-nanoui is a desktop application framework in Zig 0.17, after
+nanoui is a desktop application framework in Zig 0.16 and 0.17 (0.17 is
+the primary), after
 [mygo](https://github.com/egoist/mygo). Windows show either a web page in the
 system webview (WKWebView, WebView2, WebKitGTK) with typed Zig ↔ TypeScript
 IPC, or native UI that nanoui draws itself, in the manner of GPUI: with Metal
@@ -22,8 +23,11 @@ lib fixed (`tools/ios/zig-lib.sh`), Android the Android SDK and NDK.
   adding to it. `zig build lines` checks it and must pass. The one
   exception: upstream license texts kept verbatim in `third_party/licenses/`,
   which must not be split or edited.
-- **Zig 0.17.0.** Use its APIs (`std.process.Init`, `std.Io`, `@Fn`,
-  `std.lang.Type`'s `field_names`/`field_types`/`decl_names`), not older idioms.
+- **Zig 0.16 and 0.17.** 0.17 is the primary; both must build and test.
+  What the versions differ in (builtins such as `@backingInt`,
+  `std.builtin.Type`'s field names, `Term.success`) goes through
+  `src/compat.zig`, never as a branch repeated in every file. Use their
+  APIs (`std.process.Init`, `std.Io`, `@Fn`), not older idioms.
 - **No C shims.** Native code is called directly: the Objective-C runtime
   through `src/objc.zig` (`objc.msg` builds each `objc_msgSend` prototype at
   comptime), C frameworks (CoreText, CoreGraphics, Metal, ImageIO,

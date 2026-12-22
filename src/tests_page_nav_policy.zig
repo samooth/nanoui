@@ -110,11 +110,14 @@ const NavServer = struct {
         }
         var buf: [4096]u8 = undefined;
         var used: usize = 0;
+        var net_buf: [512]u8 = undefined;
+        var net_reader = st.reader(self.io, &net_buf);
         while (used < buf.len and !self.stop.load(.acquire)) {
             var vecs = [1][]u8{buf[used..]};
-            const res = st.readWithControl(self.io, &vecs, &.{}) catch break;
-            if (res.data_len == 0) break;
-            used += res.data_len;
+
+            const n = net_reader.interface.readVec(&vecs) catch break;
+            if (n == 0) break;
+            used += n;
             if (std.mem.indexOf(u8, buf[0..used], "\r\n\r\n") != null) break;
         }
         if (used == 0 or self.stop.load(.acquire)) return;

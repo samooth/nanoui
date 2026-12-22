@@ -120,7 +120,7 @@ pub const Tray = struct {
         const pid = std.os.linux.getpid();
         var n: u32 = 1;
         while (n <= 8) : (n += 1) {
-            const name = try self.gpa.printSentinel("org.kde.StatusNotifierItem-{d}-{d}", .{ pid, n }, 0);
+            const name = try std.fmt.allocPrintSentinel(self.gpa, "org.kde.StatusNotifierItem-{d}-{d}", .{ pid, n }, 0);
             errdefer self.gpa.free(name);
             var err: ?*anyopaque = null;
             // DBUS_NAME_FLAG_DO_NOT_QUEUE: a queue would never be reached.

@@ -5,6 +5,7 @@
 //! `data:` URLs are answered without the network.
 const std = @import("std");
 const builtin = @import("builtin");
+const compat = @import("compat.zig");
 const Io = std.Io;
 const http = @import("http.zig");
 const resolveUrl = @import("http_url.zig").resolve;
@@ -288,7 +289,7 @@ const max_redirects = 20;
 fn send(io: Io, job: *Job) anyerror!void {
     const gpa = job.gpa;
     var tls: Tls = .{};
-    defer if (has_tls) tls.deinit(gpa);
+    defer if (has_h2) tls.deinit(gpa);
     var url = try gpa.dupe(u8, job.url);
     defer gpa.free(url);
     var method: []const u8 = job.method;
@@ -334,11 +335,14 @@ fn sent(job: *const Job, i: usize, hop: Hop) bool {
 
 /// Linux, Windows and Android: Apple's systems come here only in this file's tests.
 const has_tls = builtin.os.tag != .macos and builtin.os.tag != .ios;
-const h2 = if (has_tls) @import("http_zig") else struct {};
+/// http_zig is built for 0.17: with 0.16 the std client makes the request
+/// (HTTP/1.1 over TLS instead of h2, still https).
+const has_h2 = has_tls and compat.v17;
+const h2 = if (has_h2) @import("http_zig") else struct {};
 
 /// The chain's HTTPS session, kept while its hops stay on one origin: a
 /// redirect to the same host and port reuses the connection and handshake.
-const Tls = if (has_tls) struct {
+const Tls = if (has_h2) struct {
     session: ?*h2.Session = null,
     host: []u8 = &.{},
     port: u16 = 0,
@@ -363,7 +367,12 @@ const Tls = if (has_tls) struct {
 } else struct {};
 
 fn sendTls(io: Io, job: *Job, hop: Hop, tls: *Tls) anyerror!void {
-    if (!has_tls) return error.UnsupportedScheme;
+    if (!has_tls) {
+        return error.UnsupportedScheme;
+    } else if (!has_h2) {
+        // 0.16: std's client speaks https as well, one request at a time.
+        return sendPlain(io, job, hop);
+    }
     const gpa = job.gpa;
     var path_buf: [2048]u8 = undefined;
     const path = target(hop.u, &path_buf);

@@ -109,6 +109,14 @@ pub fn enumFieldNames(comptime E: type) [enumFieldCount(E)][:0]const u8 {
     }
 }
 
+/// Whether a child process ended well: 0.17's `Term.success`.
+pub fn termSuccess(term: std.process.Child.Term) bool {
+    return switch (term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+}
+
 fn fnParamCount(comptime F: type) usize {
     const f = @typeInfo(F).@"fn";
     return if (v17) f.param_types.len else f.params.len;
