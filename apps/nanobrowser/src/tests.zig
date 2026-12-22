@@ -22,6 +22,7 @@ test {
     _ = @import("css/transform.zig");
     _ = @import("css/animate.zig");
     _ = @import("client.zig");
+    _ = @import("tests_client_window.zig");
     _ = @import("shm.zig");
     _ = @import("transport.zig");
     _ = @import("page.zig");

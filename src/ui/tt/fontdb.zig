@@ -172,11 +172,19 @@ pub const Db = struct {
 
     /// Adds the faces of a font file's bytes, kept by the caller.
     pub fn addMemory(db: *Db, data: []const u8) void {
+        db.addMemoryFile("", data);
+    }
+
+    /// Adds the faces of font file `data`, named `path` as a scanned file's
+    /// are: for a process that can't read the file itself (a sandboxed
+    /// renderer, given it by the browser). `data` is the caller's, kept as
+    /// long as the db draws with it.
+    pub fn addMemoryFile(db: *Db, path: []const u8, data: []const u8) void {
         for (0..font.faces(data)) |i| {
             const t = font.Tables.read(data, i) catch continue;
             const style = font.Style.read(data, t);
             if (style.family_len == 0) continue;
-            const owned = db.gpa.dupe(u8, "") catch return;
+            const owned = db.gpa.dupe(u8, path) catch return;
             db.faces.append(db.gpa, .{ .path = owned, .index = @intCast(i), .style = style, .memory = data }) catch db.gpa.free(owned);
         }
     }

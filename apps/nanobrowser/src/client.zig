@@ -25,8 +25,9 @@ pub const Message = union(enum) {
 /// A file a renderer asked for: the process with the user's files reads it.
 pub const ReadFile = struct { id: u32, url: []const u8 };
 
-/// The most a file's piece carries (a message has a limit).
-pub const file_chunk = 256 << 10;
+/// The most a file's piece carries: a seqpacket message must fit the
+/// socket's buffer, so this stays well under `transport.max_message`.
+pub const file_chunk = 64 << 10;
 
 pub const FileChunk = struct { bytes: []const u8, last: bool };
 
@@ -93,6 +94,10 @@ pub const FileData = struct {
     err: []const u8 = "",
     last: bool = true,
 };
+
+/// A font file's bytes on their way to a renderer, a piece at a time
+/// (`FileChunks`), and where they came from.
+pub const FontFile = struct { path: []const u8, bytes: []const u8 = "", last: bool = true };
 
 /// A message and the page that sent it (which tab it is).
 pub const Envelope = struct { page: *Page, message: Message };
@@ -171,13 +176,17 @@ pub const WindowMessage = union(enum) {
     fetch_done: FetchDone,
     /// A piece of the answer to a file the browser read.
     file_data: FileData,
+    /// A piece of a font file, for a renderer that can't read the system's.
+    font_file: FontFile,
+    /// No more fonts: the renderer stops looking for them on the disk.
+    fonts_done,
 
     pub const Navigate = struct { url: []const u8, post: bool = false, body: []const u8 = "" };
     pub const PointerKind = enum(u8) { down, move, up };
     pub const Key = enum(u8) { enter, backspace, escape, tab, left, right, up, down };
 };
 
-const InTag = enum(u8) { navigate = 0, resize = 1, pointer = 2, text = 3, key = 4, fetch_done = 5, file_data = 6 };
+const InTag = enum(u8) { navigate = 0, resize = 1, pointer = 2, text = 3, key = 4, fetch_done = 5, file_data = 6, font_file = 7, fonts_done = 8 };
 
 /// A window message as bytes: the tag, then what it carries.
 pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
@@ -226,6 +235,13 @@ pub fn encodeIn(a: std.mem.Allocator, msg: WindowMessage) ![]u8 {
             try putString(a, &out, f.err);
             try putString(a, &out, f.body);
         },
+        .font_file => |f| {
+            try out.append(a, @intFromEnum(InTag.font_file));
+            try out.append(a, @intFromBool(f.last));
+            try putString(a, &out, f.path);
+            try putString(a, &out, f.bytes);
+        },
+        .fonts_done => try out.append(a, @intFromEnum(InTag.fonts_done)),
     }
     return out.toOwnedSlice(a);
 }
@@ -263,6 +279,12 @@ pub fn decodeIn(bytes: []const u8) DecodeError!WindowMessage {
             f.body = try takeString(bytes, &at);
             break :blk .{ .file_data = f };
         },
+        .font_file => blk: {
+            const last = (try take(u8, bytes, &at)) != 0;
+            const path = try takeString(bytes, &at);
+            break :blk .{ .font_file = .{ .path = path, .bytes = try takeString(bytes, &at), .last = last } };
+        },
+        .fonts_done => .fonts_done,
     };
 }
 
@@ -495,64 +517,6 @@ test "a truncated or unknown message is refused, not read past" {
     try testing.expectError(error.BadTag, decode(&.{ 0, 0, 0, 1, 99 }));
     // A string longer than what came.
     try testing.expectError(error.Truncated, decode(&.{ 0, 0, 0, 1, 2, 0, 0, 0, 9, 'a' }));
-}
-
-test "a window message encodes and decodes as it was" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const cases = [_]WindowMessage{
-        .{ .navigate = .{ .url = "https://example.com/" } },
-        .{ .navigate = .{ .url = "https://example.com/form", .post = true, .body = "a=1" } },
-        .{ .resize = .{ .w = 400, .h = 300 } },
-        .{ .pointer = .{ .kind = .down, .x = 12.5, .y = -3 } },
-        .{ .pointer = .{ .kind = .up, .x = 0, .y = 7 } },
-        .{ .text = "hola \u{f1}" },
-        .{ .key = .enter },
-        .{ .key = .backspace },
-        .{ .fetch_done = sampleDone() },
-        .{ .file_data = .{ .id = 3, .url = "file:///tmp/a.html", .body = "<p>", .last = false } },
-    };
-    for (cases) |msg| {
-        const got = try decodeIn(try encodeIn(a, msg));
-        try testing.expectEqual(std.meta.activeTag(msg), std.meta.activeTag(got));
-        switch (msg) {
-            .pointer => |p| {
-                try testing.expectEqual(p.kind, got.pointer.kind);
-                try testing.expectEqual(p.x, got.pointer.x);
-                try testing.expectEqual(p.y, got.pointer.y);
-            },
-            .text => |t| try testing.expectEqualStrings(t, got.text),
-            .navigate => |n| {
-                try testing.expectEqualStrings(n.url, got.navigate.url);
-                try testing.expectEqual(n.post, got.navigate.post);
-                try testing.expectEqualStrings(n.body, got.navigate.body);
-            },
-            .resize => |r| try testing.expectEqual(r.w, got.resize.w),
-            .key => |k| try testing.expectEqual(k, got.key),
-            .fetch_done => |f| {
-                const o = got.fetch_done;
-                try testing.expectEqual(f.id, o.id);
-                try testing.expectEqual(f.status, o.status);
-                try testing.expectEqualStrings(f.url, o.url);
-                try testing.expectEqualStrings(f.err, o.err);
-                try testing.expectEqualStrings(f.body, o.body);
-                try testing.expectEqual(f.header_count, o.header_count);
-                try testing.expectEqualStrings(f.headers[0].name, o.headers[0].name);
-                try testing.expectEqualStrings(f.headers[0].value, o.headers[0].value);
-            },
-            .file_data => |f| {
-                const o = got.file_data;
-                try testing.expectEqual(f.id, o.id);
-                try testing.expectEqual(f.last, o.last);
-                try testing.expectEqualStrings(f.url, o.url);
-                try testing.expectEqualStrings(f.body, o.body);
-                try testing.expectEqualStrings(f.err, o.err);
-            },
-        }
-    }
-    try testing.expectError(error.Truncated, decodeIn(&.{ 1, 0 }));
-    try testing.expectError(error.BadTag, decodeIn(&.{9}));
 }
 
 test "a file crosses in pieces, the last one flagged" {

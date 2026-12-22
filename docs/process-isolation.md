@@ -286,8 +286,10 @@ Exit: the isolation table below is checked on each platform, with tests.
   callback that asked. Files cross the same way: `files.zig` sends a
   `file://` read to the browser, which has the user's files, and its bytes
   come back in pieces the channel can carry; `data:` URLs stay in the
-  renderer, which decodes them itself. Not yet: fonts (the text system
-  still reads them), and the sandbox that follows.
+  renderer, which decodes them itself. Fonts cross too: the browser sends
+  the installed font files it has, the renderer registers them by path and
+  stops looking at the disk (`font_share.zig`); on Apple's systems CoreText
+  serves the fonts and nothing crosses. Not yet: the sandbox that follows.
 
 ## Rough size
 

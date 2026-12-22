@@ -305,8 +305,10 @@ tests.
   (`files.zig`): un documento `file://` lo lee el navegador, que tiene los
   ficheros del usuario, y sus bytes vuelven en trozos que el canal puede
   llevar; las URLs `data:` se quedan en el renderizador, que las decodifica
-  él mismo. Aún no: las fuentes (el sistema de texto las lee él), ni el
-  sandbox que sigue.
+  él mismo. Las fuentes también cruzan: el navegador manda los ficheros
+  instalados que tiene, el renderizador los registra por su ruta y deja de
+  mirar el disco (`font_share.zig`); en los sistemas de Apple CoreText sirve
+  las fuentes y no cruza nada. Aún no: el sandbox que sigue.
 
 ## Tamaño aproximado
 

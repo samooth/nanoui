@@ -59,6 +59,8 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
         .stdout = .{ .file = .{ .handle = frame.fd, .flags = .{ .nonblocking = false } } },
     });
     ends[0].close();
+    // The renderer draws with this process's fonts: sent before the page.
+    if (ui.portable) try sendFonts(gpa, &ends[1]) else try sendIn(gpa, &ends[1], .fonts_done);
     var buf: [transport.max_message]u8 = undefined;
     const ask = try client.encodeIn(gpa, .{ .navigate = .{ .url = page } });
     defer gpa.free(ask);
@@ -116,6 +118,30 @@ fn ping(gpa: std.mem.Allocator, io: Io, page: []const u8) !void {
     if (term != .exited or term.exited != 0) return error.RendererFailed;
 }
 
+/// Every installed font file, to a renderer that cannot read them: each in
+/// pieces the channel can carry, then the marker that says no more come.
+fn sendFonts(gpa: std.mem.Allocator, ch: *transport.Channel) !void {
+    var ts = ui.TextSystem.init(gpa);
+    defer ts.deinit();
+    var paths: std.ArrayList([]const u8) = .empty;
+    defer paths.deinit(gpa);
+    try ui.fontShare.filePaths(&ts, &paths);
+    const io = std.Io.Threaded.global_single_threaded.io();
+    for (paths.items) |path| {
+        const body = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(256 << 20)) catch continue;
+        defer gpa.free(body);
+        var it: client.FileChunks = .{ .body = body };
+        while (it.next()) |piece| try sendIn(gpa, ch, .{ .font_file = .{ .path = path, .bytes = piece.bytes, .last = piece.last } });
+    }
+    try sendIn(gpa, ch, .fonts_done);
+}
+
+fn sendIn(gpa: std.mem.Allocator, ch: *transport.Channel, msg: client.WindowMessage) !void {
+    const bytes = try client.encodeIn(gpa, msg);
+    defer gpa.free(bytes);
+    try ch.send(bytes);
+}
+
 /// The ping's side of a file's read: this process has the files, so it reads
 /// it and sends it back in pieces the channel can carry.
 fn answerFile(gpa: std.mem.Allocator, io: Io, ch: *transport.Channel, f: client.ReadFile) !void {
@@ -151,6 +177,8 @@ fn serve(gpa: std.mem.Allocator, io: Io, frame_len: usize) !void {
     // freed, then the frame that drew it.
     defer @import("files.zig").deinit();
     defer @import("fetch.zig").deinit();
+    // After the tester lets its text go.
+    defer engine.freeFonts(gpa);
     defer engine.tester.deinit();
     defer engine.retired.deinit(gpa);
     defer engine.freeRetired();
@@ -181,6 +209,11 @@ const Engine = struct {
     retired: std.ArrayList(*Page) = .empty,
     /// Something changed since the last frame was published.
     dirty: bool = false,
+    /// The font file coming: its path, the pieces so far, and every one
+    /// registered (the registry keeps the slice, so it is never freed early).
+    font_path: std.ArrayList(u8) = .empty,
+    font_bytes: std.ArrayList(u8) = .empty,
+    fonts_kept: std.ArrayList([]u8) = .empty,
 
     fn view(e: *Engine, c: *ui.Context) void {
         e.freeRetired();
@@ -199,6 +232,30 @@ const Engine = struct {
         if (!e.dirty) return;
         e.dirty = false;
         e.draw();
+    }
+
+    /// A font file from the browser, a piece at a time: given to the text
+    /// system whole, so text draws with it though this process can't read
+    /// the disk. The bytes stay as long as it may use them.
+    fn fontFile(e: *Engine, f: client.FontFile) void {
+        if (f.path.len > 0 and !std.mem.eql(u8, e.font_path.items, f.path)) {
+            e.font_path.clearRetainingCapacity();
+            e.font_path.appendSlice(e.gpa, f.path) catch return;
+            e.font_bytes.clearRetainingCapacity();
+        }
+        e.font_bytes.appendSlice(e.gpa, f.bytes) catch return;
+        if (!f.last) return;
+        const bytes = e.font_bytes.toOwnedSlice(e.gpa) catch return;
+        // Kept before it is given: the text system may hold it from then on.
+        e.fonts_kept.append(e.gpa, bytes) catch return e.gpa.free(bytes);
+        ui.fontShare.addFile(e.tester.text, e.font_path.items, bytes);
+    }
+
+    fn freeFonts(e: *Engine, gpa: std.mem.Allocator) void {
+        e.font_path.deinit(gpa);
+        e.font_bytes.deinit(gpa);
+        for (e.fonts_kept.items) |bytes| gpa.free(bytes);
+        e.fonts_kept.deinit(gpa);
     }
 
     fn freeRetired(e: *Engine) void {
@@ -284,6 +341,10 @@ const Engine = struct {
             .text => |t| c.input.chars = t,
             .fetch_done => |f| @import("fetch.zig").answered(f),
             .file_data => |f| @import("files.zig").answered(f),
+            // Fonts change nothing on screen by themselves: the page that
+            // next draws uses them (one frame, not one per piece).
+            .font_file => |f| return e.fontFile(f),
+            .fonts_done => return ui.fontShare.withoutSystemFonts(e.tester.text),
             .key => |k| c.input.key = switch (k) {
                 .enter => .enter,
                 .backspace => .backspace,

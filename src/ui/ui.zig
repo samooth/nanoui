@@ -220,6 +220,11 @@ pub const unscopedFontGeneration = @import("font_registry.zig").unscopedGenerati
 pub const fontFaceScore = @import("font_registry.zig").score;
 /// Text shaped by nanoui's own TrueType reader, not the system's.
 pub const portable = @import("text.zig").portable;
+/// The text system a `Tester` draws with: fonts, layouts, the glyph atlas.
+pub const TextSystem = @import("text.zig").TextSystem;
+/// Fonts between processes: added from bytes another process read, or the
+/// system's left out (a sandboxed renderer).
+pub const fontShare = @import("font_share.zig");
 /// A tiny font made on the spot, for tests that need one that isn't installed.
 pub const test_font = @import("tt/testfont.zig");
 pub const SvgOptions = widgets.SvgOptions;
