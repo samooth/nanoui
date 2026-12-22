@@ -3,6 +3,7 @@
 //! no JS beneath it: it gets a deadline, drains the microtasks after it, may
 //! collect, and then does what the script asked of the page (a navigation).
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const nanoui = @import("nanoui");
 const js = @import("../js/js.zig");
 const dom = @import("../dom.zig");
@@ -248,10 +249,10 @@ pub const World = struct {
 
     fn markRoots(ctx: ?*anyopaque, m: *js.Marker) void {
         const w: *World = @ptrCast(@alignCast(ctx.?));
-        inline for (@typeInfo(Hooks).@"struct".field_names) |name| m.mark(@field(w.h, name));
+        inline for (comptime compat.fieldNames(Hooks)) |name| m.mark(@field(w.h, name));
         m.markObj(w.internals);
         classes.mark(w, m);
-        inline for (@typeInfo(Extra).@"struct".field_names) |name| m.markObj(@field(w.extra, name));
+        inline for (comptime compat.fieldNames(Extra)) |name| m.markObj(@field(w.extra, name));
         for (w.wrappers.items) |o| m.markObj(o);
         for (w.exports.items) |v| m.mark(v);
         var imported = w.imports.keyIterator();

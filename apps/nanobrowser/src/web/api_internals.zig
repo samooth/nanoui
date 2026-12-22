@@ -1,6 +1,7 @@
 //! `$`: the private natives the prelude is written on, and the global functions
 //! with no better home. Scripts on the page can't reach `$`.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const nanoui = @import("nanoui");
 const js = @import("../js/js.zig");
 const dom = @import("../dom.zig");
@@ -33,7 +34,7 @@ fn markAll(_: *Vm, _: Value, args: []const Value) Error!Value {
 fn hook(vm: *Vm, _: Value, args: []const Value) Error!Value {
     const w = bind.world(vm);
     const name = try bind.str(vm, args, 0);
-    inline for (@typeInfo(world_mod.Hooks).@"struct".field_names) |f| {
+    inline for (comptime compat.fieldNames(world_mod.Hooks)) |f| {
         if (std.mem.eql(u8, f, name)) @field(w.h, f) = bind.arg(args, 1);
     }
     return Value.undefined;

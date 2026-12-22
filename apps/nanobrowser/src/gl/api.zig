@@ -1,6 +1,7 @@
 //! OpenGL by name out of the Mac's framework, loaded the first time a page asks for a
 //! context. Nowhere else has it yet: `available` is false and none of this is reached.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const builtin = @import("builtin");
 
 pub const available = builtin.os.tag == .macos;
@@ -210,7 +211,7 @@ pub fn load() bool {
     if (tried) return loaded;
     tried = true;
     const handle = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL", 1) orelse return false;
-    inline for (@typeInfo(Api).@"struct".field_names) |name| {
+    inline for (comptime compat.fieldNames(Api)) |name| {
         const sym = dlsym(handle, name) orelse return false;
         @field(gl, name) = @ptrCast(@alignCast(sym));
     }

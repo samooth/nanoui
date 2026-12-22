@@ -2,6 +2,7 @@
 //! isFinite, and the URI encoders.
 
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const vm_mod = @import("vm.zig");
 const Vm = vm_mod.Vm;
 const Error = vm_mod.Error;
@@ -537,7 +538,7 @@ pub fn init(vm: *Vm) Error!void {
     try u.symMethod(vm, sp, vm.sym.toPrimitive, "[Symbol.toPrimitive]", 1, symValueOf);
     try u.toStringTag(vm, sp, "Symbol");
     try u.getter(vm, sp, "description", symDescription);
-    inline for (@typeInfo(vm_mod.WellKnown).@"struct".field_names) |n| {
+    inline for (comptime compat.fieldNames(vm_mod.WellKnown)) |n| {
         try u.constant(vm, sc, n, Value.fromSymbol(@field(vm.sym, n)));
     }
 }

@@ -1,5 +1,6 @@
 //! Comparing two computed styles: nothing changed, only paint, or layout.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const style = @import("style.zig");
 const cascade = @import("cascade.zig");
 
@@ -44,8 +45,8 @@ pub fn same(comptime T: type, a: T, b: T) bool {
                 inline else => |x, tag| return same(@TypeOf(x), x, @field(b, @tagName(tag))),
             }
         },
-        .@"struct" => |st| {
-            inline for (st.field_names) |n| {
+        .@"struct" => {
+            inline for (comptime compat.fieldNames(T)) |n| {
                 if (!same(@TypeOf(@field(a, n)), @field(a, n), @field(b, n))) return false;
             }
             return true;
@@ -77,7 +78,7 @@ pub fn compare(a: *const Style, b: *const Style) Change {
     var change: Change = .none;
     // A transform is a containing block for what's in it, whatever it does.
     if (a.hasTransform() != b.hasTransform()) return .layout;
-    const names = @typeInfo(Style).@"struct".field_names;
+    const names = comptime compat.fieldNames(Style);
     inline for (names) |n| {
         if (comptime std.mem.eql(u8, n, "anim_raw") or std.mem.eql(u8, n, "trans_raw") or paint_only.has(n)) continue;
         const x = @field(a, n);

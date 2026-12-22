@@ -2,6 +2,7 @@
 //! Prototype methods of %TypedArray% are in b_typed_methods.zig.
 
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const Allocator = std.mem.Allocator;
 const vm_mod = @import("vm.zig");
 const Vm = vm_mod.Vm;
@@ -373,7 +374,7 @@ pub fn init(vm: *Vm) Error!void {
     try u.data(vm, p.typed_array, "constructor", base.value());
     try methods.init(vm, base);
 
-    inline for (@typeInfo(Kind).@"enum".field_names, 0..) |name, i| {
+    inline for (comptime compat.enumFieldNames(Kind), 0..) |name, i| {
         const kind = @field(Kind, name);
         const proto = try u.newProto(vm, p.typed_array);
         p.typed[i] = proto;

@@ -2,6 +2,7 @@
 //! cascade must know. A known property with no effect on `Style` is still
 //! known, so `@supports` answers yes and shorthands stay valid.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 
 pub const Prop = enum(u16) {
     custom,
@@ -321,7 +322,7 @@ pub const Prop = enum(u16) {
 };
 
 const table = blk: {
-    const names = @typeInfo(Prop).@"enum".field_names;
+    const names = compat.enumFieldNames(Prop);
     var pairs: [names.len - 1]struct { []const u8, Prop } = undefined;
     @setEvalBranchQuota(200000);
     var n: usize = 0;

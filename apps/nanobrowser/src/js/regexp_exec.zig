@@ -18,7 +18,7 @@ pub const Tick = struct {
 };
 
 /// Debug builds step far slower, so the limit that means "this won't finish" is lower.
-const step_limit: u64 = if (@import("builtin").mode == .debug) 20_000_000 else 1_000_000_000;
+const step_limit: u64 = if (@import("builtin").mode == @import("nanoui").compat.debug_mode) 20_000_000 else 1_000_000_000;
 const stack_limit: usize = 32 * 1024 * 1024;
 
 const Entry = union(enum) {

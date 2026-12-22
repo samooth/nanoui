@@ -2,6 +2,7 @@
 //! context a value is computed in. Colors are in `colors.zig`, `calc()` in
 //! `calc.zig`.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const Allocator = std.mem.Allocator;
 const dom = @import("../dom.zig");
 const style = @import("style.zig");
@@ -174,7 +175,7 @@ fn nameMatches(field: []const u8, text: []const u8) bool {
 
 /// The member of enum `T` that an ident names.
 pub fn keyword(comptime T: type, text: []const u8) ?T {
-    const names = @typeInfo(T).@"enum".field_names;
+    const names = comptime compat.enumFieldNames(T);
     inline for (names) |n| if (nameMatches(n, text)) return @field(T, n);
     return null;
 }

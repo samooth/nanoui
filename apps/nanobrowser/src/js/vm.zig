@@ -3,6 +3,7 @@
 //! API's methods, most of which live in vm_api.zig and are re-exported here.
 
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const Allocator = std.mem.Allocator;
 const value = @import("value.zig");
 const Value = value.Value;
@@ -406,10 +407,10 @@ pub const Vm = struct {
             try vm.atoms.put(vm.gpa, c.inline_buf[0..1], c);
             vm.char_strs[i] = c;
         }
-        inline for (@typeInfo(Names).@"struct".field_names) |n| {
+        inline for (comptime compat.fieldNames(Names)) |n| {
             @field(vm.k, n) = PropKey.fromAtom(try str.intern(vm, n));
         }
-        inline for (@typeInfo(WellKnown).@"struct".field_names) |n| {
+        inline for (comptime compat.fieldNames(WellKnown)) |n| {
             const d = try str.intern(vm, "Symbol." ++ n);
             @field(vm.sym, n) = try str.newSymbol(vm, d);
         }
@@ -446,9 +447,9 @@ pub const Vm = struct {
         m.markStr(vm.empty);
         for (vm.char_strs) |s| m.markStr(s);
         for (vm.kw_atoms) |s| if (s) |a| m.markStr(a);
-        inline for (@typeInfo(Names).@"struct".field_names) |n| m.markKey(@field(vm.k, n));
-        inline for (@typeInfo(WellKnown).@"struct".field_names) |n| m.markCell(&@field(vm.sym, n).cell);
-        inline for (@typeInfo(Protos).@"struct".field_names) |n| {
+        inline for (comptime compat.fieldNames(Names)) |n| m.markKey(@field(vm.k, n));
+        inline for (comptime compat.fieldNames(WellKnown)) |n| m.markCell(&@field(vm.sym, n).cell);
+        inline for (comptime compat.fieldNames(Protos)) |n| {
             const f = @field(vm.protos, n);
             if (@TypeOf(f) == *Object) {
                 m.markObj(f);

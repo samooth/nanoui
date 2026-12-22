@@ -1,6 +1,7 @@
 //! Garbage through the whole engine: every property with hostile values, and
 //! random pages under random sheets. Nothing may crash, hang or leak.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const dom = @import("../dom.zig");
 const html = @import("../html/html.zig");
 const css = @import("css.zig");
@@ -32,7 +33,7 @@ fn exercise(page: []const u8, sheet_text: []const u8) !void {
     e.setViewport(.{ .width = 0, .height = 0, .dark = true });
     try e.restyleAll();
     // Every property's computed value can be read back.
-    const names = @typeInfo(prop.Prop).@"enum".field_names;
+    const names = comptime compat.enumFieldNames(prop.Prop);
     if (doc.documentElement()) |root| inline for (names) |name| {
         var buf: [name.len]u8 = name[0..name.len].*;
         for (&buf) |*c| {
@@ -57,7 +58,7 @@ test "every property with hostile values" {
     defer ar.deinit();
     const a = ar.allocator();
     var sheet: std.ArrayList(u8) = .empty;
-    const names = @typeInfo(prop.Prop).@"enum".field_names;
+    const names = comptime compat.enumFieldNames(prop.Prop);
     inline for (names) |name| {
         if (comptime std.mem.eql(u8, name, "custom")) continue;
         var buf: [name.len]u8 = name[0..name.len].*;

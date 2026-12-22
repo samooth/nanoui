@@ -7,6 +7,9 @@ const builtin = @import("builtin");
 /// 0.17 or later (0.17 changed the I/O API and a few builtins).
 pub const v17: bool = builtin.zig_version.minor >= 17;
 
+/// Debug, however this Zig spells the optimize mode's field.
+pub const debug_mode: std.builtin.OptimizeMode = if (v17) .debug else .Debug;
+
 /// The integer type behind an enum: what 0.17's `@backingInt` works on.
 /// 0.17 made the tag type plain where 0.16 had it optional.
 pub fn Backing(comptime T: type) type {

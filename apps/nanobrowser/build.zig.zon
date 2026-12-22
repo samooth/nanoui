@@ -2,7 +2,7 @@
     .name = .nanobrowser,
     .version = "0.1.0",
     .fingerprint = 0x8d155bf90a2dbc1f,
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.16.0",
     .dependencies = .{
         .nanoui = .{ .path = "../.." },
     },

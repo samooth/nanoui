@@ -4,6 +4,7 @@
 //! never need handle scopes and the value stack is never scanned.
 
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const Allocator = std.mem.Allocator;
 const Value = @import("value.zig").Value;
 const PropKey = @import("value.zig").PropKey;
@@ -253,7 +254,7 @@ const Slab = struct {
 /// via per-kind free-lists while maintaining exact `Counting.bytes` and `Counting.limit`.
 pub const Heap = struct {
     pub const max_pooled_env = 8;
-    const num_kinds = @typeInfo(CellKind).@"enum".field_names.len;
+    const num_kinds = compat.enumFieldNames(CellKind).len;
 
     gpa: Allocator,
     head: ?*Cell = null,

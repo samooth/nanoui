@@ -24,7 +24,7 @@ pub fn build(b: *std.Build) void {
         const apk = nanoui_pkg.android.apk(b, lib, opts);
         b.getInstallStep().dependOn(&b.addInstallFileWithDir(apk, .prefix, "android/nanobrowser.apk").step);
         const run = nanoui_pkg.android.runOnDevice(b, apk, opts, b.dependency("nanoui", .{ .target = target, .optimize = optimize }).path("."));
-        run.addPassthruArgs();
+        if (@hasDecl(std.Build.Step.Run, "addPassthruArgs")) run.addPassthruArgs();
         b.step("run-android", "Run nanobrowser on the Android device adb sees").dependOn(&run.step);
         return;
     }
@@ -40,7 +40,7 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
-    run.addPassthruArgs();
+    if (@hasDecl(std.Build.Step.Run, "addPassthruArgs")) run.addPassthruArgs();
     b.step("run", "Run nanobrowser").dependOn(&run.step);
 
     // The engine alone, for tc39/test262 (`tools/parity/test262.mjs`).

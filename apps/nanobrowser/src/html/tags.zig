@@ -1,6 +1,7 @@
 //! The tag names the tree builder dispatches on, and the category tests the
 //! WHATWG tree construction algorithm asks of them.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const dom = @import("../dom.zig");
 
 /// A known HTML element, or a foreign element the parser must recognise
@@ -131,7 +132,7 @@ pub const T = enum(u8) {
 };
 
 const by_name = blk: {
-    const names = @typeInfo(T).@"enum".field_names;
+    const names = compat.enumFieldNames(T);
     var pairs: [names.len]struct { []const u8, T } = undefined;
     var n: usize = 0;
     for (names) |name| {

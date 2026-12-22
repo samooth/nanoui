@@ -6,6 +6,7 @@
 //! end at the right time, so nothing waits on what can't be drawn in between.
 //! Time is the frame's: a Tester's is simulated, and so is everything here.
 const std = @import("std");
+const compat = @import("nanoui").compat;
 const dom = @import("../dom.zig");
 const style = @import("style.zig");
 const sheet = @import("sheet.zig");
@@ -557,7 +558,7 @@ fn applyAt(s: *const State, an: *const Running, out: *Style, at: f32, arena: All
     const k = (a.timing orelse an.spec.timing).at(local);
     const base = &s.base;
     // What can't blend jumps half way through its stretch.
-    inline for (@typeInfo(Style).@"struct".field_names) |f| {
+    inline for (comptime compat.fieldNames(Style)) |f| {
         if (comptime skipsFrames(f)) continue;
         const T = @TypeOf(@field(base, f));
         if (!diff.same(T, @field(a.style, f), @field(base, f)) or !diff.same(T, @field(b.style, f), @field(base, f)))
